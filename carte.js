@@ -42,6 +42,14 @@ var Carte = (function () {
   var reglages = chargerReglages();
   var archives = {};        // cle de paquet -> pmtiles.PMTiles
   var surStyleFns = [];     // rappels rejoués à chaque reconstruction du style
+  /* Mode 3D. Le pack « volumes » (build/volumes.py) est un paquet à part : installé, il
+     sert hors ligne ; sinon il se lit par le réseau ; sans l'un ni l'autre, on retombe sur
+     les volumes simplifiés du fond de carte. */
+  var volumes = { publie: false, installe: false, taille: 0 };
+  var coupure3D = { auto: false, insiste: false };   // coupée d'office (appareil lent, batterie) ; rallumée exprès depuis
+  var garderInclinaison = false;                     // 3D lancée par le geste d'inclinaison : ne pas toucher à l'angle
+  var batterieBasse = false;
+  var annonce3DFaite = false;
   var emprise = null;       // { bbox, contour } (data/emprise.json)
   var carte = null;
   var marqueur = null;
@@ -102,9 +110,11 @@ var Carte = (function () {
       return;
     }
     if (nom === "theme") { document.body.classList.toggle("sombre", valeur === "sombre"); couleurDeBarre(); }
-    if (nom === "troisD" && carte && carte.getLayer("batiments-3d")) {
-      carte.setLayoutProperty("batiments-3d", "visibility", valeur ? "visible" : "none");
-      carte.easeTo({ pitch: valeur ? 55 : 0, duration: 600 });
+    if (nom === "troisD") {
+      if (valeur && coupure3D.auto) coupure3D.insiste = true;   // rallumée à la main après une coupure d'office : on ne recoupe plus
+      appliquer3D();
+      if (carte && !garderInclinaison) carte.easeTo({ pitch: valeur ? 55 : 0, duration: 600 });
+      if (valeur) annoncer3D();
       return;
     }
     if (nom === "pois" && carte && carte.getLayer("pois")) {
@@ -155,6 +165,10 @@ var Carte = (function () {
     if ((cle === "fond" || cle === "contexte") && carte.getSource("fond")) carte.getSource("fond").setTiles(["soest://fond/{z}/{x}/{y}"]);
     if (cle === "topo" && carte.getSource("topo")) carte.getSource("topo").setTiles(["soest://topo/{z}/{x}/{y}"]);
     if (cle === "relief" && carte.getSource("relief")) carte.getSource("relief").setTiles(["soest://relief/{z}/{x}/{y}"]);
+    if (cle === "volumes") {
+      if (carte.getSource("volumes")) carte.getSource("volumes").setTiles(["soest://volumes/{z}/{x}/{y}"]);
+      majVolumes();
+    }
   });
 
   /* soest://<paquet>/{z}/{x}/{y} : le fond de carte sert les zooms 7 à 15,
@@ -276,18 +290,39 @@ var Carte = (function () {
       couches.push({ id: "topo", type: "raster", source: "topo", minzoom: 10, paint: peintureTopo });
     }
 
+    var vues3D = visibilites3D();
+    /* Volumes simplifiés du fond de carte : tout ce qu'on a quand le pack 3D
+       n'est ni installé ni joignable. */
     couches.push({
       id: "batiments-3d",
       type: "fill-extrusion",
       source: "fond",
       "source-layer": "buildings",
       minzoom: 14,
-      layout: { visibility: reglages.troisD ? "visible" : "none" },
+      layout: { visibility: vues3D.simple },
       paint: {
         "fill-extrusion-color": flavor.buildings,
         "fill-extrusion-height": ["coalesce", ["get", "height"], 8],
         "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
         "fill-extrusion-opacity": 0.85
+      }
+    });
+    /* Pack 3D : murs et toits en gradins, hauteurs d'OpenStreetMap. Opacité
+       pleine : translucides, les gradins empilés se verraient les uns dans les autres. */
+    couches.push({
+      id: "batiments-3d-detail",
+      type: "fill-extrusion",
+      source: "volumes",
+      "source-layer": "batiments",
+      minzoom: 15,
+      layout: { visibility: vues3D.detail },
+      paint: {
+        "fill-extrusion-color": ["case", ["has", "c"], ["get", "c"],
+                                 ["==", ["get", "t"], 1], themeSombre() ? "#7a4a36" : "#b0603f",
+                                 themeSombre() ? "#8f897c" : "#e9e0cf"],
+        "fill-extrusion-height": ["get", "h"],
+        "fill-extrusion-base": ["get", "b"],
+        "fill-extrusion-opacity": 1
       }
     });
 
@@ -316,7 +351,10 @@ var Carte = (function () {
         maxzoom: 15,
         attribution: "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> · <a href=\"https://protomaps.com\">Protomaps</a>"
       },
-      emprise: { type: "geojson", data: geojsonEmprise() }
+      emprise: { type: "geojson", data: geojsonEmprise() },
+      // une seule série de tuiles (zoom 15), agrandies au-delà ; rien n'est demandé tant que la 3D est éteinte
+      volumes: { type: "vector", tiles: ["soest://volumes/{z}/{x}/{y}"], minzoom: 15, maxzoom: 15,
+                 attribution: "Volumes © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>" }
     };
     if (reglages.fond === "topo") {
       sources.topo = {
@@ -378,6 +416,89 @@ var Carte = (function () {
     var attrib = document.querySelector(".maplibregl-ctrl-attrib");
     if (attrib) attrib.classList.remove("maplibregl-compact-show");
   }, 5000);
+
+  // ---------- mode 3D ----------
+  function detailDisponible() { return volumes.publie && (volumes.installe || navigator.onLine !== false); }
+  function visibilites3D() {
+    var actif = !!reglages.troisD, detail = actif && detailDisponible();
+    return { detail: detail ? "visible" : "none", simple: actif && !detail ? "visible" : "none" };
+  }
+  function appliquer3D() {
+    if (!carte) return;
+    var v = visibilites3D();
+    if (carte.getLayer("batiments-3d")) carte.setLayoutProperty("batiments-3d", "visibility", v.simple);
+    if (carte.getLayer("batiments-3d-detail")) carte.setLayoutProperty("batiments-3d-detail", "visibility", v.detail);
+    majBouton3D();
+  }
+  function majVolumes() {
+    return Stockage.etat("volumes").then(function (e) {
+      volumes.publie = !!e.publie;
+      volumes.installe = !!e.installe;
+      volumes.taille = e.publie ? e.publie.taille : 0;
+      appliquer3D();
+    }).catch(function () { /* version.json illisible : on reste sur les volumes simplifiés */ });
+  }
+  function annoncer3D() {
+    if (annonce3DFaite || !volumes.publie || volumes.installe) return;
+    annonce3DFaite = true;
+    var poids = Math.max(1, Math.round(volumes.taille / 1e6)) + " Mo";
+    Panneau.message(navigator.onLine !== false
+      ? "Bâtiments 3D lus par le réseau. Pour les avoir sans réseau : Plus › Cartes hors ligne › Bâtiments 3D (" + poids + ")."
+      : "Pack 3D non téléchargé (" + poids + ") : volumes simplifiés en attendant.", 7000);
+  }
+  function couper3D(raison) {
+    if (!reglages.troisD) return;
+    coupure3D.auto = true;
+    definirReglage("troisD", false);
+    Panneau.message("3D désactivée : " + raison + ". Le bouton 3D la rétablit.", 7000);
+  }
+  /* Batterie faible (interface.js) : la 3D s'éteint, et le geste d'inclinaison ne la rallume plus. */
+  function batterieFaible(faible) {
+    batterieBasse = !!faible;
+    if (faible && !coupure3D.insiste) couper3D("batterie faible");
+  }
+
+  var bouton3D = document.createElement("button");
+  bouton3D.type = "button";
+  bouton3D.id = "btn-3d";
+  bouton3D.textContent = "3D";
+  bouton3D.addEventListener("click", function () { definirReglage("troisD", !reglages.troisD); });
+  document.getElementById("flottants").appendChild(bouton3D);
+  function majBouton3D() {
+    var libelle = reglages.troisD ? "Revenir à la carte à plat" : "Voir les bâtiments en 3D";
+    bouton3D.setAttribute("aria-pressed", reglages.troisD ? "true" : "false");
+    bouton3D.title = libelle;
+    bouton3D.setAttribute("aria-label", libelle);
+  }
+  majBouton3D();
+  majVolumes();
+  window.addEventListener("online", appliquer3D);
+  window.addEventListener("offline", appliquer3D);
+
+  /* Incliner la carte à deux doigts suffit à passer en 3D (sauf coupure d'office ou batterie faible). */
+  carte.on("pitchend", function (ev) {
+    if (!ev || !ev.originalEvent || reglages.troisD || coupure3D.auto || batterieBasse || carte.getPitch() < 25) return;
+    garderInclinaison = true;
+    definirReglage("troisD", true);
+    garderInclinaison = false;
+  });
+
+  /* Appareil trop lent : on mesure l'intervalle entre deux images pendant que la carte
+     bouge en 3D (hors mouvement, les rendus suivent l'arrivée des tuiles et ne disent rien).
+     Deux séries de 45 images à moins de 15 images par seconde : la 3D s'éteint. */
+  var cadence = { dernier: 0, somme: 0, n: 0, lentes: 0 };
+  carte.on("render", function () {
+    if (!reglages.troisD || coupure3D.insiste || !carte.isMoving() || carte.getPitch() < 20 || carte.getZoom() < 15) { cadence.dernier = 0; return; }
+    var t = performance.now();
+    if (cadence.dernier && t - cadence.dernier < 400) { cadence.somme += t - cadence.dernier; cadence.n++; }
+    cadence.dernier = t;
+    if (cadence.n >= 45) {
+      var moyenne = cadence.somme / cadence.n;
+      cadence.somme = 0; cadence.n = 0;
+      cadence.lentes = moyenne > 66 ? cadence.lentes + 1 : 0;
+      if (cadence.lentes >= 2) { cadence.lentes = 0; couper3D("l'appareil peine à l'afficher"); }
+    }
+  });
 
   /* Sans écouteur « error », MapLibre écrit chaque erreur de tuile dans la
      console ; on filtre les absences attendues (relief hors emprise). */
@@ -472,7 +593,9 @@ var Carte = (function () {
       corps.appendChild(inter("Arrêts et lignes de transport", reglages.transports, function (v) { definirReglage("transports", v); },
         "Gare, haltes, arrêts de bus et tracés des lignes (OpenStreetMap), avec les lignes desservant chaque arrêt."));
     }
-    corps.appendChild(inter("Bâtiments en relief (3D)", reglages.troisD, function (v) { definirReglage("troisD", v); }));
+    corps.appendChild(inter("Bâtiments en 3D", reglages.troisD, function (v) { definirReglage("troisD", v); },
+      "Comme le bouton 3D de la carte, ou une inclinaison à deux doigts. Le pack « Bâtiments 3D » (cartes hors ligne) donne hauteurs et toits sans réseau ; " +
+      "la 3D s'éteint d'elle-même si l'appareil peine ou si la batterie est faible."));
     if (window.Adresses) {
       corps.appendChild(inter("Numéros de maison", reglages.numeros, function (v) { definirReglage("numeros", v); },
         "À fort zoom, si le paquet « Adresses » est installé."));
@@ -560,6 +683,8 @@ var Carte = (function () {
     fondTopo: function () { return reglages.fond === "topo"; },
     ZOOM_PLAN_PIETON: ZOOM_PLAN_PIETON,
     soleilLeve: soleilLeve,
+    batterieFaible: batterieFaible,
+    etat3D: function () { return { actif: !!reglages.troisD, detail: detailDisponible(), pack: volumes, coupure: coupure3D }; },
     surStyle: surStyle,
     allerA: allerA,
     marquer: marquer,

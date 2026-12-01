@@ -77,7 +77,23 @@
    "rues": 2303,
    "osm": "2026-11-01",
    "source": "OpenStreetMap"
+  },
+  "volumes": {
+   "nom": "Bâtiments 3D (volumes)",
+   "type": "vector",
+   "taille": 1836197,
+   "taille_morceau": 48000000,
+   "morceaux": [
+    "data/volumes/volumes.000"
+   ],
+   "sha256": "5c175505712a2da0a292f3d43b57d35e7b3ba05185a02dea34c06e927dc9d242",
+   "zoom_min": 15,
+   "zoom_max": 15,
+   "tuiles": 620,
+   "batiments": 62663,
+   "osm": "2026-10-31",
+   "source": "OpenStreetMap"
   }
  },
- "build": "2026-12-01 13:34"
+ "build": "2026-12-01 13:42"
 }

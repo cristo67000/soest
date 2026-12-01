@@ -359,12 +359,13 @@ var Interface = (function () {
     }).catch(function () {});
   }
 
-  // ---------- batterie faible : économie d'office ----------
+  // ---------- batterie faible : économie d'office, 3D éteinte ----------
   if (navigator.getBattery) {
     navigator.getBattery().then(function (b) {
       function verifier() {
         var faible = !b.charging && b.level <= 0.2;
         if (Navigation.economieAuto) Navigation.economieAuto(faible);
+        if (Carte.batterieFaible) Carte.batterieFaible(faible);
       }
       b.addEventListener("levelchange", verifier);
       b.addEventListener("chargingchange", verifier);

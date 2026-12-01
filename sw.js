@@ -4,7 +4,7 @@
  *
  * Un seul cache, versionné par build (data/precache.json) : page, scripts,
  * styles, glyphes, sprites, icônes, petits JSON. Les gros paquets de données
- * (data/fond/, data/contexte/, data/topo/, data/relief/, data/adresses/)
+ * (data/fond/, data/contexte/, data/topo/, data/relief/, data/adresses/, data/volumes/)
  * ne passent JAMAIS par ici : ils vivent dans l'OPFS (stockage.js) et se
  * lisent par plages d'octets, ce que le Cache Storage ne sait pas servir.
  */
@@ -13,9 +13,9 @@ const PREFIXE = 'soest-app-';
    réinstalle un service worker que si son script a changé d'un octet. Sans
    cette ligne, une nouvelle version (nouveau precache.json) resterait
    invisible des appareils déjà installés. */
-const BUILD = '2026-12-01-1334';
+const BUILD = '2026-12-01-1342';
 let APP_CACHE = PREFIXE + 'initial';
-const PAQUETS = /\/data\/(fond|contexte|topo|relief|adresses)\//;
+const PAQUETS = /\/data\/(fond|contexte|topo|relief|adresses|volumes)\//;
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {

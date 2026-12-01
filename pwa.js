@@ -12,7 +12,9 @@ var Pwa = (function () {
     { id: "relief", nom: "Relief", cles: ["relief"],
       description: "Altitudes (EU-DEM 25 m) pour l'ombrage, les courbes de niveau calculées et l'altitude d'un point." },
     { id: "adresses", nom: "Adresses", cles: ["adresses"],
-      description: "Recherche d'adresses hors ligne (OpenStreetMap) et numéros de maison sur la carte." }
+      description: "Recherche d'adresses hors ligne (OpenStreetMap) et numéros de maison sur la carte." },
+    { id: "volumes", nom: "Bâtiments 3D", cles: ["volumes"],
+      description: "Pour le mode 3D sans réseau : volumes de tous les bâtiments de la carte, d'après les hauteurs et les étages d'OpenStreetMap, toits en pente esquissés, églises en grès vert. Inutile au plan en 2D." }
   ];
   var corpsOuvert = null;
 

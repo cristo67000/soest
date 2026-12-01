@@ -90,6 +90,25 @@ const VERIFICATIONS = {
   "glyphes latins précachés": "fetch('assets/glyphs/Noto%20Sans%20Regular/0-255.pbf').then((r) => r.arrayBuffer()).then((b) => b.byteLength > 10000)",
   "glyphes d'une écriture jamais affichée : fichier vide, pas d'erreur": "fetch('assets/glyphs/Noto%20Sans%20Regular/19968-20223.pbf').then((r) => r.ok && r.arrayBuffer()).then((b) => b && b.byteLength === 0)",
   "thème : nuit à 16 h 30 le 1er décembre, jour à midi": "!Carte.soleilLeve(new Date('2026-12-01T16:30:00+01:00')) && Carte.soleilLeve(new Date('2026-12-01T12:00:00+01:00'))",
+  "pack 3D installé, distinct du plan": "Stockage.etat('volumes').then((e) => e.installe && e.octets > 500000)",
+  "pack 3D : tuile du centre de Soest lue, avec ses volumes": "Carte.archive('volumes').getZxy(15, 17122, 10886).then((r) => !!r && r.data.byteLength > 5000)",
+  "bouton 3D : couche détaillée affichée, puis éteinte": `(async () => {
+      const m = Carte.instance(), b = document.getElementById('btn-3d');
+      await new Promise((r) => setTimeout(r, 300));
+      b.click();
+      await new Promise((r) => setTimeout(r, 300));
+      const allume = m.getLayoutProperty('batiments-3d-detail', 'visibility') === 'visible' && m.getLayoutProperty('batiments-3d', 'visibility') === 'none' && b.getAttribute('aria-pressed') === 'true';
+      b.click();
+      await new Promise((r) => setTimeout(r, 300));
+      return allume && m.getLayoutProperty('batiments-3d-detail', 'visibility') === 'none' && b.getAttribute('aria-pressed') === 'false';
+    })()`,
+  "3D éteinte d'office quand la batterie est faible": `(async () => {
+      Carte.definirReglage('troisD', true);
+      Carte.batterieFaible(true);
+      const eteinte = Carte.reglage('troisD') === false && Carte.etat3D().coupure.auto;
+      Carte.batterieFaible(false);
+      return eteinte;
+    })()`,
   "indicateur : carte disponible": "/carte (disponible|prête)/.test(document.getElementById('chip-horsligne').textContent) || document.getElementById('chip-horsligne').textContent",
   "marchés de Noël : données lues": "Marches.charger().then((d) => d.marches.length >= 1 && d.marches.every((m) => m.source && m.verifie && m.lieux.length > 0))",
   "marchés de Noël : état calculé": "Marches.charger().then((d) => ['ouvert', 'bientot', 'ferme', 'avant', 'termine'].includes(Marches.etat(d.marches[0]).code))",
@@ -165,6 +184,8 @@ async function main() {
       return total;
     })()`);
     console.log(`   Plan de Soest installé dans le stockage privé du navigateur : ${(poids / 1e6).toFixed(1)} Mo.`);
+    const poids3D = await onglet.evaluer(`Stockage.installer('volumes', () => {}).then(() => Stockage.etat('volumes')).then((e) => e.octets)`);
+    console.log(`   Pack 3D installé à part : ${(poids3D / 1e6).toFixed(1)} Mo.`);
 
     console.log("2. Serveur coupé, rechargement…");
     serveur.kill();

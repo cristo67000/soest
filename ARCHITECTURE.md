@@ -20,6 +20,7 @@ et le calcul d'itinéraires (Valhalla/OSRM publics).
 | `topo` | Carte topographique officielle DTK (Geobasis NRW), tuiles **512 px** WebP q90, adressage zoom 5 → 15 sur l'emprise (équivalent 256 px : 6 → 16) **+ niveau 16 sur la commune de Soest** (`build/ville.geojson`, net jusqu'au zoom 17) | 80 Mo, 1 734 tuiles, 2 morceaux | `build/topo.py` (WMS `wms_nw_dtk`, couche `nw_dtk_col`) |
 | `relief` | Altitudes Terrarium (EU-DEM 25 m) zoom 0 → 13, WebP sans perte, précision 25 cm | 2,4 Mo, 102 tuiles | `build/relief.py` |
 | `adresses` | Index OSM : 36 478 adresses, 2 303 rues, 20 communes | 0,26 Mo gzip | `build/adresses.py` (pyosmium sur l'extrait Geofabrik `arnsberg-regbez`) |
+| `volumes` | Pack 3D : volumes de 62 611 bâtiments et 52 parties, 101 973 polygones à extruder, tuiles vectorielles au zoom 15 | 1,84 Mo, 620 tuiles | `build/volumes.py` (pyosmium, shapely, MVT écrit à la main, `pmtiles convert`) |
 | — | `data/transports.json` : 662 arrêts (7 gares/haltes, 655 arrêts de bus), 226 relations de lignes (16 train, 210 bus) avec tracés | 1,6 Mo, précaché | `build/transports.py` (pyosmium, deux passes) |
 | — | `data/communes.json` : 148 localités (`place=*`) | 10 Ko, précaché | `build/adresses.py` |
 | — | `data/sites.json` : 370 lieux et services publics (OSM) dont 86 avec descriptif Wikipédia/Wikidata et 75 avec photo Commons (`img/sites/*.webp`, 640 px) | 4,6 Mo, précachés | `build/sites.py` |
@@ -287,6 +288,43 @@ reclassés par `Routage.calculer` (distance réelle à pied, ≈ 2 ms chacun), d
 huit plages de glyphes par police (latin, diacritiques, grec, cyrillique, ponctuation) sont
 précachées ; les autres arrivent à la demande et, hors ligne, `sw.js` rend un fichier de
 glyphes vide plutôt qu'une erreur qui ferait perdre toutes les étiquettes de la tuile.
+
+### Mode 3D (`build/volumes.py`, `carte.js`, phase 4 du 2026-12-01)
+
+**Données.** OpenStreetMap ne donne une hauteur mesurée (`height`) qu'à 12 bâtiments sur
+62 611 dans l'emprise ; 10 565 ont un nombre d'étages (× 3 m) ; les 52 086 autres (83 %)
+reçoivent une hauteur type selon `building=*` (maison 6,3 m, immeuble 12 m, église 16 m,
+garage 2,8 m, bâtiment d'activité 7 m). C'est donc une silhouette de ville plausible, pas
+un relevé. Les 52 `building:part` sont pris tels quels et remplacent leur bâtiment (18
+contours). Les églises n'ont pas de clocher cartographié : St. Patrokli, la Wiesenkirche
+et St. Petri sont des volumes de 25 m, sans leurs tours.
+
+**Toits.** `fill-extrusion` ne dessine que des prismes. Un toit en pente (`roof:shape`
+renseigné, ou maison/église sans indication ; 20 382 bâtiments) est approché par des
+gradins : le contour rétréci vers l'intérieur (2, 3 ou 5 marches selon la hauteur du
+toit), chaque marche posée sur la précédente (`b` = base, `h` = sommet). Les faîtages ne
+sont pas orientés.
+
+**Paquet.** Surfaces lues avec le rappel `area` de pyosmium (chemins fermés et relations
+multipolygones) ; polygones découpés par tuile du zoom 15 avec une marge de 64 unités
+(MapLibre ne dresse pas de mur sur une arête située hors de la tuile) ; tuiles MVT 2.1
+encodées à la main (anneau extérieur d'aire positive en repère y-vers-le-bas, trous
+d'aire négative), rangées dans un MBTiles (sqlite) que `pmtiles convert` transforme en
+archive. Paquet `volumes` ordinaire : installation, reprise, mise à jour et suppression par
+le panneau Hors ligne, lecture par `soest://volumes/{z}/{x}/{y}`. Le nom de paquet ne
+contient que des lettres : le protocole n'en reconnaît pas d'autres.
+
+**Affichage.** Deux couches d'extrusion : `batiments-3d-detail` (pack, zoom ≥ 15, opacité
+pleine — translucides, les gradins se verraient les uns dans les autres) quand le pack est
+installé ou le réseau présent ; sinon `batiments-3d`, les volumes simplifiés du fond de
+carte, comme avant. `Carte.etat3D()` dit laquelle sert. Bouton « 3D » dans la colonne de
+droite (incline la carte à 55°) ; une inclinaison au doigt de plus de 25° allume la 3D
+sans toucher à l'angle (`pitchend` porteur d'un `originalEvent`).
+
+**Coupure d'office.** Pendant que la carte bouge en 3D, `render` mesure l'intervalle entre
+images ; deux séries de 45 images à moins de 15 images par seconde éteignent la 3D, avec un
+message. Batterie ≤ 20 % hors charge : même effet (`Carte.batterieFaible`). Si
+l'utilisateur la rallume lui-même, on ne la recoupe plus de la session.
 
 ### Adresses (`adresses.js`)
 Paquet binaire gzippé (`SOADR1`, en-tête JSON + 4 tableaux alignés : numéro u16, suffixe u16,

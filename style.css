@@ -225,6 +225,7 @@ body.sombre .maplibregl-ctrl-scale { background: rgba(27, 30, 33, 0.8); color: #
 #flottants #btn-position { width: calc(var(--cible) + 14px); height: calc(var(--cible) + 14px); font-size: 28px; border-radius: 50%; border-width: 2px; border-color: var(--accent); color: var(--accent); }
 #flottants #btn-position[aria-pressed="true"] { color: var(--accent-texte); }
 #flottants #btn-position.recentrer { background: var(--lieu); border-color: var(--lieu); color: var(--fond); }
+#flottants #btn-3d { font-size: 17px; font-weight: 800; letter-spacing: 0.02em; }
 #btn-trace.enregistre { color: #fff; background: #b91c1c; border-color: #b91c1c; animation: pulsation 1.6s infinite; }
 @keyframes pulsation { 0%, 100% { box-shadow: 0 0 0 0 rgba(185, 28, 28, 0.5); } 50% { box-shadow: 0 0 0 8px rgba(185, 28, 28, 0); } }
 

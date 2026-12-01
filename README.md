@@ -53,6 +53,11 @@ télécharger les cartes.
   itinéraires voiture et vélo calculés en ligne (Valhalla, OSRM) puis **enregistrés pour
   le hors ligne**, enregistrement de traces GPX.
 
+- **Mode 3D** (bouton « 3D », ou inclinaison de la carte à deux doigts) : volumes des
+  62 000 bâtiments de la carte, hauteurs et étages d'OpenStreetMap, toits en pente
+  esquissés en gradins, églises en grès vert. Le pack « Bâtiments 3D » (1,8 Mo) se
+  télécharge à part pour le hors-ligne ; la 3D s'éteint d'elle-même si l'appareil peine
+  ou si la batterie est faible. Terrain en relief en option (paquet Relief).
 - **Faite pour marcher, d'une main, de nuit, avec des gants** : les commandes sont dans une
   barre en bas de l'écran (Chercher, Itinéraire, Autour, Marchés, Favoris, Plus), toutes
   les cibles tactiles font au moins 48 px (60 px en « mode gants »), la recherche s'ouvre
@@ -78,6 +83,7 @@ Tout reste sur l'appareil : aucun compte, aucune télémétrie.
 | Carte topographique | 80 Mo | DTK officielle, tuiles 512 px WebP, zoom 6 → 16 partout, 17 sur la commune de Soest |
 | Relief | 2,4 Mo | altitudes Terrarium (EU-DEM 25 m) zoom 0 → 13 |
 | Adresses | 0,3 Mo | 36 478 adresses, 2 303 rues, 148 localités |
+| Bâtiments 3D | 1,8 Mo | volumes de 62 663 bâtiments et parties (tuiles vectorielles, zoom 15) ; facultatif, pour le mode 3D sans réseau |
 
 Le bouton **« Télécharger le plan de Soest · 16 Mo »** installe d'un geste le fond de carte
 et les adresses ; le bouton « Hors ligne » affiche en permanence l'état du réseau et de la
@@ -129,6 +135,7 @@ python build/transports.py   # arrêts et lignes
 python build/sites.py        # lieux et services publics (+ Wikipédia, photos Commons)
 python build/marches.py      # contours des places des marchés de Noël
 python build/pieton.py       # graphe d'itinéraire à pied + bancs, toilettes, fontaines…
+python build/volumes.py      # pack 3D : volumes des bâtiments
 python build/icones.py && python build/manifeste.py
 ```
 
@@ -139,12 +146,12 @@ Contrastes de l'interface (20 couples texte/fond, thèmes clair et sombre, seuil
 `node build/test_contrastes.mjs`.
 
 Recette « mode avion » automatisée (serveur lancé, précache attendu, plan de Soest
-installé, **serveur coupé**, rechargement, puis 25 vérifications : tuiles de la carte,
-recherche d'adresse et de lieu, itinéraire à pied, marchés de Noël, barre inférieure,
-« autour de moi », glyphes…) : `node build/recette_hors_ligne.mjs` (Node ≥ 22, Edge ou
+et pack 3D installés, **serveur coupé**, rechargement, puis 29 vérifications : tuiles de la
+carte, recherche d'adresse et de lieu, itinéraire à pied, marchés de Noël, barre inférieure,
+« autour de moi », glyphes, mode 3D…) : `node build/recette_hors_ligne.mjs` (Node ≥ 22, Edge ou
 Chrome installé).
 
-Les scripts qui écrivent `data/version.json` (tuiles, relief, topo, adresses) se lancent
+Les scripts qui écrivent `data/version.json` (tuiles, relief, topo, adresses, volumes) se lancent
 l'un après l'autre, jamais en parallèle. Voir [ARCHITECTURE.md](ARCHITECTURE.md) pour les
 choix techniques et les pièges rencontrés.
 
