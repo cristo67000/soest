@@ -219,7 +219,7 @@ var Pwa = (function () {
       Stockage.etat("fond").then(function (e) {
         if (!e.installe && !localStorage.getItem("soest.avertiHorsLigne")) {
           localStorage.setItem("soest.avertiHorsLigne", "1");
-          Panneau.message("Pour utiliser la carte sans réseau : bouton « Hors ligne »", 6000);
+          Panneau.message("Pour utiliser la carte sans réseau : « Plus », puis « Cartes hors ligne »", 6000);
         }
       }).catch(function () {});
     }

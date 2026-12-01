@@ -9,7 +9,8 @@ Une seule lecture de l'extrait Geofabrik (pyosmium), deux fichiers précachés :
                            (escalier, revêtement, éclairage, passage, parc…) ;
   data/pieton.json         bancs, toilettes, points d'eau, fontaines, distributeurs,
                            parkings, arceaux à vélos, défibrillateurs, boîtes aux
-                           lettres, abris, aires de jeux, taxis + tracé des remparts.
+                           lettres, abris, aires de jeux, taxis, restaurants, cafés
+                           et bars (ceux qui ont un nom) + tracé des remparts.
 
 Format du graphe (petit-boutiste, tout aligné sur 4 octets, puis gzip) :
   "SOGRP1\\n\\0" · u32 longueur de l'en-tête · en-tête JSON · puis, aux positions
@@ -69,7 +70,8 @@ LISSE = {"asphalt", "paved", "concrete", "paving_stones", "concrete:plates", "co
 PAVES = {"sett", "cobblestone", "unhewn_cobblestone", "cobblestone:flattened"}
 NON_REVETU = {"compacted", "fine_gravel", "gravel", "ground", "dirt", "earth", "grass", "sand", "mud", "unpaved",
               "pebblestone", "woodchips", "grass_paver", "rock"}
-TYPES_POINTS = ["banc", "toilettes", "eau", "fontaine", "dab", "parking", "velo", "defibrillateur", "boite", "abri", "jeux", "taxi"]
+TYPES_POINTS = ["banc", "toilettes", "eau", "fontaine", "dab", "parking", "velo", "defibrillateur", "boite", "abri", "jeux", "taxi",
+                "restaurant", "cafe", "bar"]
 
 
 def log(*a):
@@ -171,6 +173,18 @@ def point_detail(t):
     if am == "taxi":
         copier("name", "phone")
         return ("taxi", p)
+    # Où manger, boire, se réchauffer : seulement les établissements nommés
+    genre = ("restaurant" if am in ("restaurant", "fast_food", "food_court")
+             else "cafe" if am in ("cafe", "ice_cream") or t.get("shop") in ("bakery", "pastry", "confectionery")
+             else "bar" if am in ("pub", "bar", "biergarten") else None)
+    if genre and t.get("name"):
+        copier("name", "cuisine", "opening_hours", "phone", "wheelchair", "outdoor_seating", "diet:vegetarian", "addr:street", "addr:housenumber")
+        site = t.get("website") or t.get("contact:website")
+        if site and site.startswith("http"):
+            p["website"] = site[:160]
+        if not p.get("phone") and t.get("contact:phone"):
+            p["phone"] = t.get("contact:phone")[:40]
+        return (genre, p)
     return None
 
 

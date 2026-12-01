@@ -57,7 +57,7 @@ function portOuvert(port) {
 const GARE = "{ lon: 8.1049, lat: 51.5779, nom: 'Bahnhof' }", MARKT = "{ lon: 8.106113, lat: 51.572546, nom: 'Marktplatz' }";
 const VERIFICATIONS = {
   "page servie par le service worker": "!!navigator.serviceWorker.controller",
-  "modules chargés": "['Carte', 'Recherche', 'Navigation', 'Routage', 'Sites', 'Itineraires', 'Marches', 'Pieton'].filter((n) => typeof window[n] === 'undefined').join(', ') || true",
+  "modules chargés": "['Carte', 'Recherche', 'Navigation', 'Routage', 'Sites', 'Itineraires', 'Marches', 'Pieton', 'Interface'].filter((n) => typeof window[n] === 'undefined').join(', ') || true",
   "plan de Soest installé (fond, contexte, adresses)": "Promise.all(['fond', 'contexte', 'adresses'].map((c) => Stockage.etat(c))).then((l) => l.every((e) => e.installe))",
   "carte détaillée : tuile du centre de Soest lue au zoom 15": "Carte.archive('fond').getZxy(15, 17122, 10886).then((r) => !!r && r.data.byteLength > 2000)",
   "carte : tuile d'ensemble (Europe) lue": "Carte.archive('contexte').getZxy(5, 17, 10).then((r) => !!r && r.data.byteLength > 500)",
@@ -77,6 +77,19 @@ const VERIFICATIONS = {
   "itinéraire sans escaliers et sans pavés": `Routage.itineraire(${GARE}, ${MARKT}, { profil: 'agreable', sansEscaliers: true, eviterPaves: true }).then((it) => it.mesures.escaliers === 0)`,
   "tour des places du marché": "Marches.charger().then((d) => Routage.tour(null, d.marches[0].lieux.map((l) => ({ lon: l.lon, lat: l.lat, nom: l.nom })), {})).then((it) => it.ordre.length === 4 && it.distance > 300 && it.distance < 1500)",
   "détails piétons lus": "Pieton.charger().then((d) => d.liste.length > 500)",
+  "barre inférieure : six commandes d'au moins 48 px": "(() => { const b = [...document.querySelectorAll('#barre-bas .bouton-barre')].filter((e) => e.offsetParent); return b.length === 6 && b.every((e) => { const r = e.getBoundingClientRect(); return r.width >= 48 && r.height >= 48 && r.bottom <= innerHeight; }) || b.length; })()",
+  "autour de moi : restaurants classés par distance à pied": `(async () => {
+      Navigation.simulerPosition(8.1066, 51.5722, 8);
+      Interface.ouvrirAutour('restaurants');
+      await new Promise((r) => setTimeout(r, 1500));
+      const lignes = [...document.querySelectorAll('#fiche-corps .liste li .distance')].map((e) => e.textContent);
+      Panneau.fermer();
+      return lignes.length >= 5 && lignes.every((t) => /min/.test(t)) || lignes.join(' / ');
+    })()`,
+  "recherche en français : « gare » trouve la gare de Soest": "Recherche.chercher('gare', 6).then((r) => r.some((x) => x.libelle === 'Soest' && /Gare/.test(x.detail)))",
+  "glyphes latins précachés": "fetch('assets/glyphs/Noto%20Sans%20Regular/0-255.pbf').then((r) => r.arrayBuffer()).then((b) => b.byteLength > 10000)",
+  "glyphes d'une écriture jamais affichée : fichier vide, pas d'erreur": "fetch('assets/glyphs/Noto%20Sans%20Regular/19968-20223.pbf').then((r) => r.ok && r.arrayBuffer()).then((b) => b && b.byteLength === 0)",
+  "thème : nuit à 16 h 30 le 1er décembre, jour à midi": "!Carte.soleilLeve(new Date('2026-12-01T16:30:00+01:00')) && Carte.soleilLeve(new Date('2026-12-01T12:00:00+01:00'))",
   "indicateur : carte disponible": "/carte (disponible|prête)/.test(document.getElementById('chip-horsligne').textContent) || document.getElementById('chip-horsligne').textContent",
   "marchés de Noël : données lues": "Marches.charger().then((d) => d.marches.length >= 1 && d.marches.every((m) => m.source && m.verifie && m.lieux.length > 0))",
   "marchés de Noël : état calculé": "Marches.charger().then((d) => ['ouvert', 'bientot', 'ferme', 'avant', 'termine'].includes(Marches.etat(d.marches[0]).code))",

@@ -1,8 +1,8 @@
 "use strict";
 /* Détails utiles à pied, nets jusqu'au dernier zoom : bancs, toilettes, points
  * d'eau, fontaines, distributeurs de billets, parkings, arceaux à vélos,
- * défibrillateurs, boîtes aux lettres, abris, aires de jeux, taxis
- * (data/pieton.json, build/pieton.py) ; escaliers, passages couverts et
+ * défibrillateurs, boîtes aux lettres, abris, aires de jeux, taxis, restaurants,
+ * cafés et bars (data/pieton.json, build/pieton.py) ; escaliers, passages couverts et
  * chemins piétons tirés du graphe d'itinéraire (routage.js) ; remparts.
  *
  * Les points sont des pastilles cliquables (fiche, « y aller ») et se
@@ -24,7 +24,10 @@ var Pieton = (function () {
     boite: ["Boîte aux lettres", "📮", "#ca8a04", 17, ["boite aux lettres", "boite a lettres", "briefkasten", "poster"]],
     abri: ["Abri", "⛱️", "#78716c", 16.5, ["abri", "abris", "s'abriter", "unterstand"]],
     jeux: ["Aire de jeux", "🛝", "#db2777", 16, ["aire de jeux", "jeux", "spielplatz", "enfants"]],
-    taxi: ["Station de taxis", "🚕", "#ca8a04", 15, ["taxi", "taxis"]]
+    taxi: ["Station de taxis", "🚕", "#ca8a04", 15, ["taxi", "taxis"]],
+    restaurant: ["Restaurant", "🍽️", "#c2410c", 16, ["restaurant", "restaurants", "manger", "resto", "essen", "gaststatte", "pizzeria", "imbiss"]],
+    cafe: ["Café, boulangerie", "☕", "#92400e", 16, ["cafe", "cafes", "boulangerie", "backerei", "patisserie", "konditorei", "glacier", "salon de the"]],
+    bar: ["Bar", "🍺", "#a16207", 16, ["bar", "bars", "pub", "kneipe", "biere", "brasserie", "biergarten", "boire un verre"]]
   };
   var COUCHES = ["pieton-remparts", "pieton-chemins", "pieton-passages", "pieton-escaliers", "pieton-points"];
   var donnees = null, chargement = null, lignes = null;
@@ -167,6 +170,10 @@ var Pieton = (function () {
   var OUI_NON = { yes: "oui", no: "non", limited: "partiel", designated: "oui" };
   function lignesDetail(p) {
     var x = p.props, l = [];
+    if (x.cuisine) l.push("Cuisine : " + x.cuisine.replace(/_/g, " ").replace(/;/g, ", "));
+    if (x.addr_street) l.push(x.addr_street + (x.addr_housenumber ? " " + x.addr_housenumber : ""));
+    if (x.outdoor_seating === "yes") l.push("Terrasse");
+    if (x.diet_vegetarian === "yes" || x.diet_vegetarian === "only") l.push("Plats végétariens");
     if (x.operator || x.brand) l.push((x.brand || x.operator));
     if (x.fee) l.push(x.fee === "no" ? "Gratuit" : x.fee === "yes" ? "Payant" : "Tarif : " + x.fee);
     if (x.capacity) l.push(x.capacity + " place" + (parseInt(x.capacity, 10) > 1 ? "s" : ""));
@@ -181,7 +188,6 @@ var Pieton = (function () {
     if (x.indoor === "yes") l.push("À l'intérieur d'un bâtiment");
     if (x.defibrillator_location) l.push(x.defibrillator_location);
     if (x.collection_times) l.push("Levées : " + x.collection_times);
-    if (x.phone) l.push(x.phone);
     return l;
   }
 
@@ -191,7 +197,7 @@ var Pieton = (function () {
       if (!p) return;
       var t = TYPES[p.type], el = Panneau.element;
       var titre = p.props.name || t[0];
-      var corps = Panneau.ouvrir(titre, p.props.name ? t[0] : "", "pieton");
+      var corps = Panneau.ouvrir(titre, p.props.name ? t[0] : "", "pieton", p.props.name ? { langue: "de" } : null);
       if (p.props.opening_hours && window.Horaires) {
         var e = Horaires.etat(p.props.opening_hours), etiquettes = el("div", "etiquettes");
         etiquettes.appendChild(el("span", "pastille " + e.etat, e.etat === "ouvert" ? "Ouvert" : e.etat === "ferme" ? "Fermé" : "Horaires à vérifier"));
@@ -203,7 +209,25 @@ var Pieton = (function () {
       }
       var details = lignesDetail(p);
       if (details.length) { var liste = el("ul", "horaires-resume"); details.forEach(function (x) { liste.appendChild(el("li", "", x)); }); corps.appendChild(liste); }
-      if (window.Adresses) {
+      if (p.props.phone || p.props.website) {
+        var contacts = el("ul", "contacts");
+        if (p.props.phone) {
+          var liTel = el("li", "", "📞 "), aTel = document.createElement("a");
+          aTel.href = "tel:" + p.props.phone.replace(/[^\d+]/g, "");
+          aTel.textContent = p.props.phone;
+          liTel.appendChild(aTel);
+          contacts.appendChild(liTel);
+        }
+        if (p.props.website && /^https?:\/\//.test(p.props.website)) {
+          var liSite = el("li", "", "🌐 "), aSite = document.createElement("a");
+          aSite.href = p.props.website; aSite.target = "_blank"; aSite.rel = "noopener noreferrer";
+          aSite.textContent = p.props.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "").slice(0, 40);
+          liSite.appendChild(aSite);
+          contacts.appendChild(liSite);
+        }
+        corps.appendChild(contacts);
+      }
+      if (window.Adresses && !p.props.addr_street) {
         var pres = el("p", "note", "");
         corps.appendChild(pres);
         Adresses.inverse(p.lon, p.lat, 120).then(function (r) { if (r) pres.textContent = "Près de : " + r.libelle; else pres.remove(); });

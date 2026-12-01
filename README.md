@@ -53,6 +53,21 @@ télécharger les cartes.
   itinéraires voiture et vélo calculés en ligne (Valhalla, OSRM) puis **enregistrés pour
   le hors ligne**, enregistrement de traces GPX.
 
+- **Faite pour marcher, d'une main, de nuit, avec des gants** : les commandes sont dans une
+  barre en bas de l'écran (Chercher, Itinéraire, Autour, Marchés, Favoris, Plus), toutes
+  les cibles tactiles font au moins 48 px (60 px en « mode gants »), la recherche s'ouvre
+  juste au-dessus du clavier. Bouton de position en un geste : suivre, tourner la carte
+  dans le sens de la marche, recentrer après avoir déplacé la carte. Écran maintenu allumé
+  pendant un guidage, **économie de batterie** (position toutes les 10 s, d'office sous
+  20 %), **thème sombre automatique** du coucher au lever du soleil à Soest.
+- **Autour de moi** : toilettes, restaurants, cafés, bars, distributeurs, bancs, eau,
+  parkings, arrêts, curiosités, pharmacies — les dix plus proches, classés par vraie
+  distance à pied, avec leur état d'ouverture quand OpenStreetMap connaît les horaires.
+- **Accessible** : contrastes WCAG AA vérifiés par un test, navigation au clavier,
+  libellés pour lecteurs d'écran, noms allemands annoncés en allemand, animations coupées
+  si le système le demande. Interface en français, noms de lieux en allemand comme sur les
+  panneaux, avec un petit lexique ; « gare » ou « hôtel de ville » se cherchent en français.
+
 Tout reste sur l'appareil : aucun compte, aucune télémétrie.
 
 ## Paquets téléchargeables (bouton « Hors ligne »)
@@ -120,10 +135,14 @@ python build/icones.py && python build/manifeste.py
 Tests du calcul d'itinéraire sur le vrai graphe (19 vérifications : distances, symétrie,
 options, tour) : `node build/test_routage.mjs`.
 
+Contrastes de l'interface (20 couples texte/fond, thèmes clair et sombre, seuils WCAG AA) :
+`node build/test_contrastes.mjs`.
+
 Recette « mode avion » automatisée (serveur lancé, précache attendu, plan de Soest
-installé, **serveur coupé**, rechargement, puis 19 vérifications : tuiles de la carte,
-recherche d'adresse et de lieu, itinéraire à pied, marchés de Noël…) :
-`node build/recette_hors_ligne.mjs` (Node ≥ 22, Edge ou Chrome installé).
+installé, **serveur coupé**, rechargement, puis 25 vérifications : tuiles de la carte,
+recherche d'adresse et de lieu, itinéraire à pied, marchés de Noël, barre inférieure,
+« autour de moi », glyphes…) : `node build/recette_hors_ligne.mjs` (Node ≥ 22, Edge ou
+Chrome installé).
 
 Les scripts qui écrivent `data/version.json` (tuiles, relief, topo, adresses) se lancent
 l'un après l'autre, jamais en parallèle. Voir [ARCHITECTURE.md](ARCHITECTURE.md) pour les

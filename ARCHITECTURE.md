@@ -79,8 +79,10 @@ réglages persistants, protocole, emprise, bouton « Topo / OSM ») → `recherc
 (coordonnées GPS en décimal/DMS/geo:, agrégation des fournisseurs par score) →
 `navigation.js` (position, cap boussole, suivi/orientation, guidage à vol d'oiseau, traces
 GPX) → `routage.js` (itinéraire à pied sur l'appareil, sans carte ni DOM) → `adresses.js` → `relief.js` (+ `courbes-worker.js`) → `transports.js` → `lieux.js` →
-`itineraires.js` → `marches.js` (marchés de Noël) → `pieton.js` (détails piétons) → `pwa.js`
-(service worker, panneau Hors ligne, indicateur de réseau).
+`itineraires.js` → `marches.js` (marchés de Noël) → `pieton.js` (détails piétons) →
+`interface.js` (barre inférieure, recherche, menu Plus, autour de moi, crédits) → `pwa.js`
+(service worker, panneau Hors ligne, indicateur de réseau). Les scripts sont en `defer`
+dans l'en-tête : téléchargés en parallèle, exécutés dans cet ordre.
 
 Chaque module pose ses sources et couches via `Carte.surStyle(fn)` : `fn` est rejouée à
 chaque reconstruction du style (thème, langue, fond), donc idempotente.
@@ -229,6 +231,63 @@ distributeurs 15 ; grands parkings 14,5 ; bancs 17,5). Recherche : un mot désig
 nature (« wc », « geldautomat », « banc »…) rend les quatre points les plus proches de la
 position, à défaut du centre de la carte.
 
+### Interface « une main » (`interface.js`, `style.css`, `panneau.js`, phase 2 du 2026-12-01)
+
+**Disposition.** Le bas de l'écran porte les commandes ; le haut n'affiche que l'état du
+réseau (et, sur ordinateur, la recherche et les boutons fond/thème). `#barre-bas` aligne six
+boutons — Chercher, Itinéraire, Autour, Marchés (en saison), Favoris, Plus — dont trois
+gardent les identifiants `chip-…` qu'attendent `itineraires.js`, `marches.js` et `lieux.js`.
+Le volet `#fiche` monte du bas et s'arrête au-dessus de la barre, qui reste utilisable ; un
+second appui sur le bouton du volet ouvert le referme (écouteur en phase de capture, avant
+celui du module). Pendant un guidage, le bandeau `#hud` prend la place de la barre
+(`body:has(#hud:not([hidden]))`). La colonne de droite (`#flottants`, remplie par
+`navigation.js`) porte nord, zoom ±, position ; ses pictogrammes sont des SVG construits
+au DOM, les symboles ⌖ ◎ ⇧ manquant dans les polices de certains téléphones.
+
+**Tailles.** Variables `--cible` (48 px), `--barre` (64 px), `--texte-base` (16 px) ; le
+« mode gants » (`body.gants`) les passe à 60, 78 et 18 px. Tout bouton, ligne de liste,
+interrupteur ou champ a `min-height: var(--cible)`.
+
+**Recherche sur téléphone.** `#recherche` devient une feuille fixée en bas,
+`flex-direction: column-reverse` : le champ est au plus près du pouce, les résultats
+s'empilent vers le haut, le meilleur juste au-dessus du champ. La page se réduit quand le
+clavier sort (`interactive-widget=resizes-content`, Chrome et Firefox) ; pour Safari, la
+variable `--clavier` suit `visualViewport` et remonte la feuille d'autant.
+
+**Suivi.** `Navigation.definirMode` : éteint → `centre` (suivi) → `cap` (carte tournée dans
+le sens de la marche, réglage `rotationMarche`) → éteint ; un glissement de la carte passe
+en `actif` et le bouton devient « Recentrer », qui ramène au suivi précédent. Le cap vient
+de la boussole, à défaut de la direction du déplacement. `garderEcran()` tient l'écran
+allumé pendant un itinéraire suivi (Wake Lock repris au retour au premier plan). Réglage
+`economie` (ou batterie ≤ 20 % hors charge, `navigator.getBattery`) : un
+`getCurrentPosition` toutes les 10 s remplace `watchPosition`, la boussole n'est redessinée
+que toutes les 600 ms.
+
+**Thème.** `themeMode` = `auto` (défaut), `clair` ou `sombre` ; `theme` est le thème
+effectif. En automatique : sombre si le soleil est couché à Soest (`Carte.soleilLeve`,
+séries NOAA, sans réseau) ou si le système est en sombre ; revu toutes les 5 minutes et au
+retour au premier plan. De nuit, la carte topographique est assombrie
+(`raster-brightness-max` 0,6). Les couleurs d'interface sont des variables CSS dont
+`build/test_contrastes.mjs` vérifie les rapports (≥ 4,5:1 pour le texte, ≥ 3:1 pour les
+contours de champs et le focus).
+
+**Accessibilité.** Volet = `role="dialog"` non modal : le titre reçoit le focus à
+l'ouverture, Échap ferme, le focus revient au bouton d'origine. Un `MutationObserver` rend
+focalisables (et activables par Entrée/Espace) les lignes cliquables que les modules
+ajoutent dans les listes. La recherche est un `combobox` avec `listbox`,
+`aria-activedescendant`. `lang="de"` sur les titres de fiches en allemand. Animations CSS
+neutralisées sous `prefers-reduced-motion` ; MapLibre saute de lui-même ses animations de
+caméra dans ce cas.
+
+**Autour de moi.** Les candidats viennent de `pieton.json`, `sites.json`,
+`transports.json` et `marches-noel.json` ; les quatorze plus proches à vol d'oiseau sont
+reclassés par `Routage.calculer` (distance réelle à pied, ≈ 2 ms chacun), dix sont montrés.
+
+**Premier chargement.** Le précache passe de 890 fichiers (19,6 Mo) à 147 (11 Mo) : seules
+huit plages de glyphes par police (latin, diacritiques, grec, cyrillique, ponctuation) sont
+précachées ; les autres arrivent à la demande et, hors ligne, `sw.js` rend un fichier de
+glyphes vide plutôt qu'une erreur qui ferait perdre toutes les étiquettes de la tuile.
+
 ### Adresses (`adresses.js`)
 Paquet binaire gzippé (`SOADR1`, en-tête JSON + 4 tableaux alignés : numéro u16, suffixe u16,
 lon/lat i32 en millionièmes), décompressé en mémoire au premier usage (paquet installé
@@ -242,7 +301,7 @@ Ombrage (`hillshade`), terrain 3D, courbes calculées sur l'appareil (worker mar
 carte topographique, qui porte déjà ses propres courbes.
 
 ### Mise à jour de l'application (`miseajour.js`, `sw.js`)
-Service worker à cache unique versionné par `build` (`data/precache.json`, 890 fichiers) ;
+Service worker à cache unique versionné par `build` (`data/precache.json`, 147 fichiers) ;
 la nouvelle version attend un clic sur le bandeau (`skipWaiting` sur message), revérification
 au retour à l'écran, au plus toutes les 15 minutes. Les paquets (`data/fond|contexte|topo|
 relief|adresses/`) ne passent jamais par le service worker.
@@ -315,6 +374,12 @@ Propres à Soest :
   écoute désormais sur les deux. Dans ce volet, les requêtes émises par un service worker
   n'aboutissent pas : la recette hors ligne passe par `build/recette_hors_ligne.mjs`
   (navigateur sans interface, serveur réellement coupé), pas par le volet.
+- **`rotatestart` n'est pas réservé aux doigts** (2026-12-01) : `easeTo({ bearing })` l'émet
+  aussi. Le mode « carte tournée » se coupait donc lui-même au premier changement de cap ;
+  l'écouteur ne réagit plus qu'aux événements porteurs d'un `originalEvent`.
+- **Géolocalisation refusée dans le volet Navigateur** : `watchPosition` y répond « accès
+  refusé », ce qui remet le mode à « éteint ». Pour tester le suivi, remplacer
+  `navigator.geolocation.watchPosition` par une fonction vide puis `Navigation.simulerPosition`.
 - **Heredocs longs dans Git Bash** (2026-12-01, encore) : un script Python de 200 lignes
   passé par `python - <<'EOF'` échoue sur les apostrophes ; l'écrire dans `build/cache/`
   (ignoré par git) et le lancer.

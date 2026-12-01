@@ -389,7 +389,7 @@ var Marches = (function () {
       if (!l) return;
       var el = Panneau.element;
       badgesVivants = [];
-      var corps = Panneau.ouvrir(l.nom, m.nom + (l.traduction ? " · " + l.traduction : ""), "marche");
+      var corps = Panneau.ouvrir(l.nom, m.nom + (l.traduction ? " · " + l.traduction : ""), "marche", { langue: "de" });
       corps.appendChild(blocEtat(m));
       if (l.description) corps.appendChild(el("p", "description-site", l.description));
       var actions = el("div", "actions");
@@ -410,7 +410,7 @@ var Marches = (function () {
       var el = Panneau.element;
       var aujourdhui = instant().iso;
       badgesVivants = [];
-      var corps = Panneau.ouvrir(m.nom, (m.traduction ? m.traduction + " · " : "") + (m.commune || ""), "marche");
+      var corps = Panneau.ouvrir(m.nom, (m.traduction ? m.traduction + " · " : "") + (m.commune || ""), "marche", { langue: "de" });
       corps.appendChild(blocEtat(m));
       blocHoraires(m, corps);
       if (m.description) corps.appendChild(el("p", "description-site", m.description));
@@ -495,9 +495,16 @@ var Marches = (function () {
     chip.hidden = !saison;
     if (!saison) return;
     var e = etat(donnees.marches[0]);
-    chip.className = "chip chip-marches " + classe(e.code);
+    chip.className = "bouton-barre barre-marches " + classe(e.code);
     chip.setAttribute("aria-label", (donnees.titre || "Marchés de Noël") + " : " + donnees.marches[0].nom + ", " + e.libelle.toLowerCase() + (e.detail ? ", " + e.detail : ""));
     chip.querySelector(".chip-etat").textContent = e.code === "ouvert" ? "ouvert" : e.code === "bientot" ? e.libelle.toLowerCase() : e.code === "avant" ? "bientôt" : "fermé";
+  }
+
+  /* « ouvert, ferme à 20 h » : état du premier marché, pour le menu Plus. */
+  function resumeEtat() {
+    if (!donnees || !donnees.marches.length) return "";
+    var e = etat(donnees.marches[0]);
+    return e.libelle.toLowerCase() + (e.detail ? ", " + e.detail : "");
   }
 
   function rafraichir() {
@@ -522,7 +529,7 @@ var Marches = (function () {
       try {
         if (localStorage.getItem(CLE_ANNONCE) !== String(d.saison)) {
           localStorage.setItem(CLE_ANNONCE, String(d.saison));
-          Panneau.message((d.titre || "Marchés de Noël") + " : bouton 🎄 pour les horaires et les places", 6000);
+          Panneau.message((d.titre || "Marchés de Noël") + " : bouton « Marchés », en bas, pour les horaires et les places", 6000);
         }
       } catch (e) { /* mode privé */ }
     }
@@ -558,7 +565,7 @@ var Marches = (function () {
   });
 
   return {
-    charger: charger, etat: etat, affluence: affluence, plagesDu: plagesDu, resumeSemaine: resumeSemaine, enSaison: enSaison,
+    charger: charger, etat: etat, resumeEtat: resumeEtat, affluence: affluence, plagesDu: plagesDu, resumeSemaine: resumeSemaine, enSaison: enSaison,
     visible: visible, definirVisible: definirVisible, appliquerReglages: appliquerReglages,
     ouvrirPanneau: ouvrirPanneau, ouvrirFicheMarche: ouvrirFicheMarche, ouvrirFicheLieu: ouvrirFicheLieu
   };

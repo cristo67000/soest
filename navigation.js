@@ -8,6 +8,10 @@ var Navigation = (function () {
   var MODES = ["inactif", "actif", "centre", "cap"]; // bouton position : cycle
   var mode = "inactif";
   var surveillance = null;         // id de watchPosition
+  var sondage = null;              // minuterie des relevés espacés (économie de batterie)
+  var economieForcee = false;      // batterie faible : économie d'office (interface.js)
+  var dernierSuivi = "centre";     // mode de suivi à retrouver quand on recentre
+  var ecranItineraire = false;     // un itinéraire suivi garde l'écran allumé
   var position = null;             // { lon, lat, precision, cap, vitesse, altitude, horodatage }
   var capBoussole = null;          // degrés, 0 = nord, sens horaire
   var ecouteBoussole = false;
@@ -147,7 +151,7 @@ var Navigation = (function () {
   var dernierRafraichissementCap = 0;
   function rafraichirCap() {
     var t = Date.now();
-    if (t - dernierRafraichissementCap < 120) return;
+    if (t - dernierRafraichissementCap < (economie() ? 600 : 120)) return;
     dernierRafraichissementCap = t;
     var s = carte.getSource("position");
     if (s) s.setData(geojsonPosition());
@@ -192,13 +196,41 @@ var Navigation = (function () {
     Panneau.message(texte, 5000);
     if (e.code === 1) definirMode("inactif");
   }
+  function economie() { return !!Carte.reglage("economie") || economieForcee; }
+  /* En continu d'ordinaire ; en économie de batterie, un relevé toutes les
+     10 secondes : entre deux, la puce GPS peut se rendormir. */
   function demarrerSurveillance() {
-    if (surveillance !== null || !navigator.geolocation) return;
-    surveillance = navigator.geolocation.watchPosition(surPosition, surErreur, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    if (surveillance !== null || sondage !== null || !navigator.geolocation) return;
+    if (economie()) {
+      var relever = function () {
+        navigator.geolocation.getCurrentPosition(surPosition, function (e) { if (e.code === 1) surErreur(e); },
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 9000 });
+      };
+      relever();
+      sondage = setInterval(relever, 10000);
+    } else {
+      surveillance = navigator.geolocation.watchPosition(surPosition, surErreur, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    }
+  }
+  function couperReleves() {
+    if (surveillance !== null) { navigator.geolocation.clearWatch(surveillance); surveillance = null; }
+    if (sondage !== null) { clearInterval(sondage); sondage = null; }
   }
   function arreterSurveillance() {
-    if (surveillance !== null) { navigator.geolocation.clearWatch(surveillance); surveillance = null; }
+    couperReleves();
     if (!traceEnCours && !cible) { position = null; rafraichirCouches(); }
+  }
+  /* Réglage « économie » ou « rotation » modifié : on repart avec le bon rythme. */
+  function appliquerReglages() {
+    if (surveillance !== null || sondage !== null) { couperReleves(); demarrerSurveillance(); }
+    if (mode === "cap" && Carte.reglage("rotationMarche") === false) definirMode("centre");
+    else definirMode(mode);
+  }
+  function economieAuto(faible) {
+    if (economieForcee === !!faible) return;
+    economieForcee = !!faible;
+    if (faible && !Carte.reglage("economie")) Panneau.message("Batterie faible : économie de batterie activée", 5000);
+    appliquerReglages();
   }
   /* Une position fraîche, promesse : pour « ajouter ma position ». */
   function positionActuelle() {
@@ -211,12 +243,21 @@ var Navigation = (function () {
     });
   }
 
+  /* Bouton de position, un seul geste à chaque fois :
+       éteint → suivi (carte centrée) → carte tournée dans le sens de la marche
+       (si le réglage le permet) → éteint ; dès qu'on déplace la carte à la main,
+       le bouton devient « Recentrer » et ramène au suivi précédent. */
   function definirMode(nouveau) {
     mode = nouveau;
-    btnPosition.setAttribute("aria-pressed", mode === "inactif" ? "false" : "true");
-    btnPosition.textContent = mode === "cap" ? "⇧" : mode === "centre" ? "◎" : "⌖";
-    btnPosition.title = mode === "inactif" ? "Afficher ma position" : mode === "actif" ? "Centrer sur ma position" :
-                        mode === "centre" ? "Orienter la carte selon mon cap" : "Arrêter le suivi";
+    if (mode === "centre" || mode === "cap") dernierSuivi = mode;
+    var rotation = Carte.reglage("rotationMarche") !== false;
+    var libelle = mode === "inactif" ? "Afficher ma position et la suivre" : mode === "actif" ? "Recentrer la carte sur ma position" :
+                  mode === "centre" ? (rotation ? "Tourner la carte dans le sens de la marche" : "Arrêter le suivi de ma position") : "Arrêter le suivi de ma position";
+    btnPosition.setAttribute("aria-pressed", mode === "centre" || mode === "cap" ? "true" : "false");
+    btnPosition.classList.toggle("recentrer", mode === "actif");
+    dessiner(btnPosition, mode === "cap" ? ICONES.cap : mode === "centre" ? ICONES.suivi : ICONES.position);
+    btnPosition.title = libelle;
+    btnPosition.setAttribute("aria-label", libelle);
     if (mode === "inactif") { arreterSurveillance(); if (carte.getBearing() !== 0) carte.easeTo({ bearing: 0 }); return; }
     demarrerSurveillance();
     if (mode === "centre" && position) carte.easeTo({ center: [position.lon, position.lat], zoom: Math.max(carte.getZoom(), 15) });
@@ -228,14 +269,15 @@ var Navigation = (function () {
     }
   }
   function cyclerMode() {
-    var i = MODES.indexOf(mode);
-    var suivant = MODES[(i + 1) % MODES.length];
-    if (suivant === "actif" && mode === "cap") suivant = "inactif";
-    if (mode === "inactif") suivant = "centre"; // premier appui : afficher ET centrer
-    definirMode(suivant);
+    var rotation = Carte.reglage("rotationMarche") !== false;
+    if (mode === "inactif") definirMode("centre");                                        // premier appui : afficher ET suivre
+    else if (mode === "actif") definirMode(dernierSuivi === "cap" && rotation ? "cap" : "centre");   // recentrer
+    else if (mode === "centre") definirMode(rotation ? "cap" : "inactif");
+    else definirMode("inactif");
   }
   carte.on("dragstart", function () { if (mode === "centre" || mode === "cap") definirMode("actif"); });
-  carte.on("rotatestart", function () { if (mode === "cap") definirMode("actif"); });
+  /* seulement une rotation faite au doigt : easeTo, qui tourne la carte selon le cap, émet aussi « rotatestart » */
+  carte.on("rotatestart", function (ev) { if (mode === "cap" && ev && ev.originalEvent) definirMode("actif"); });
 
   // ---------- guidage à vol d'oiseau ----------
   var hud = document.getElementById("hud");
@@ -291,13 +333,19 @@ var Navigation = (function () {
     if (!navigator.wakeLock) return;
     if (actif && !verrouEcran) {
       navigator.wakeLock.request("screen").then(function (v) { verrouEcran = v; v.addEventListener("release", function () { verrouEcran = null; }); }).catch(function () {});
-    } else if (!actif && verrouEcran && !traceEnCours && !cible) {
+    } else if (!actif && verrouEcran && !traceEnCours && !cible && !ecranItineraire) {
       verrouEcran.release().catch(function () {});
       verrouEcran = null;
     }
   }
+  /* Itinéraire suivi (itineraires.js) : l'écran reste allumé jusqu'à l'arrêt du guidage. */
+  function garderEcran(actif) {
+    ecranItineraire = !!actif;
+    verrouillerEcran(!!actif);
+  }
   document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible" && (cible || traceEnCours)) verrouillerEcran(true);
+    // le système relâche le verrou quand l'application passe en arrière-plan : on le reprend au retour
+    if (document.visibilityState === "visible" && (cible || traceEnCours || ecranItineraire)) verrouillerEcran(true);
   });
 
   // ---------- traces ----------
@@ -328,16 +376,21 @@ var Navigation = (function () {
     if (s) s.setData(geojsonTraces());
     majBoutonTrace();
   }
+  /* Le bouton de trace n'apparaît que pendant un enregistrement, pour l'arrêter ;
+     on le démarre depuis le menu « Plus ». */
   var btnTrace = document.createElement("button");
   btnTrace.type = "button";
   btnTrace.id = "btn-trace";
-  btnTrace.title = "Enregistrer une trace";
-  btnTrace.textContent = "●";
-  btnTrace.addEventListener("click", function () { if (traceEnCours) arreterTrace(); else demarrerTrace(); });
+  btnTrace.hidden = true;
+  btnTrace.addEventListener("click", basculerTrace);
+  function basculerTrace() { if (traceEnCours) arreterTrace(); else demarrerTrace(); }
   function majBoutonTrace() {
-    btnTrace.setAttribute("aria-pressed", traceEnCours ? "true" : "false");
+    var libelle = traceEnCours ? "Arrêter l'enregistrement de la trace (" + distanceTexte(traceEnCours.distance) + ")" : "Enregistrer une trace";
+    btnTrace.hidden = !traceEnCours;
     btnTrace.classList.toggle("enregistre", !!traceEnCours);
-    btnTrace.title = traceEnCours ? "Arrêter la trace (" + distanceTexte(traceEnCours.distance) + ")" : "Enregistrer une trace";
+    btnTrace.title = libelle;
+    btnTrace.setAttribute("aria-label", libelle);
+    if (!btnTrace.firstChild) dessiner(btnTrace, ICONES.trace);
   }
   function demarrerTrace() {
     traceEnCours = { debut: Date.now(), points: [], distance: 0 };
@@ -415,18 +468,67 @@ var Navigation = (function () {
     });
   }
 
-  // ---------- boutons flottants ----------
+  // ---------- colonne de boutons, en bas à droite ----------
+  /* Pictogrammes dessinés en SVG : les symboles ⌖ ◎ ⇧ manquent dans les polices
+     de certains téléphones. Chaque entrée : liste de [balise, attributs]. */
+  var ICONES = {
+    position: [["circle", { cx: 12, cy: 12, r: 6.5 }], ["path", { d: "M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22" }]],
+    suivi: [["circle", { cx: 12, cy: 12, r: 7.5 }], ["circle", { cx: 12, cy: 12, r: 3.2, fill: "currentColor" }]],
+    cap: [["path", { d: "M12 3 19 20l-7-4-7 4z", fill: "currentColor" }]],
+    plus: [["path", { d: "M12 5v14M5 12h14" }]],
+    moins: [["path", { d: "M5 12h14" }]],
+    nord: [["path", { d: "M12 3 16 11H8z", fill: "currentColor" }], ["path", { d: "M8.5 21v-7l7 7v-7" }]],
+    trace: [["circle", { cx: 12, cy: 12, r: 6, fill: "currentColor" }]]
+  };
+  function dessiner(bouton, formes) {
+    var NS = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(NS, "svg");
+    var attributs = { viewBox: "0 0 24 24", width: "26", height: "26", fill: "none", stroke: "currentColor", "stroke-width": "2.2",
+                      "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" };
+    Object.keys(attributs).forEach(function (k) { svg.setAttribute(k, attributs[k]); });
+    formes.forEach(function (f) {
+      var e = document.createElementNS(NS, f[0]);
+      Object.keys(f[1]).forEach(function (k) { e.setAttribute(k, f[1][k]); });
+      svg.appendChild(e);
+    });
+    bouton.textContent = "";
+    bouton.appendChild(svg);
+  }
+  function boutonCarte(id, libelle, formes, action) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.id = id;
+    b.title = libelle;
+    b.setAttribute("aria-label", libelle);
+    dessiner(b, formes);
+    b.addEventListener("click", action);
+    return b;
+  }
   var flottants = document.getElementById("flottants");
+  /* Nord : n'apparaît que si la carte est tournée ou inclinée. */
+  var btnNord = boutonCarte("btn-nord", "Remettre le nord en haut", ICONES.nord, function () {
+    if (mode === "cap") definirMode("centre");
+    carte.easeTo({ bearing: 0, pitch: 0, duration: 400 });
+  });
+  btnNord.hidden = true;
+  function majNord() { btnNord.hidden = Math.abs(carte.getBearing()) < 1 && carte.getPitch() < 1; }
+  carte.on("rotate", majNord);
+  carte.on("pitch", majNord);
+  /* Zoom : gros boutons pour les doigts gantés (sur ordinateur, ceux de MapLibre suffisent). */
+  var btnPlus = boutonCarte("btn-zoom-plus", "Zoomer", ICONES.plus, function () { carte.zoomIn({ duration: 250 }); });
+  var btnMoins = boutonCarte("btn-zoom-moins", "Dézoomer", ICONES.moins, function () { carte.zoomOut({ duration: 250 }); });
+  btnNord.className = btnPlus.className = btnMoins.className = "telephone-seul";
   var btnPosition = document.createElement("button");
   btnPosition.type = "button";
   btnPosition.id = "btn-position";
-  btnPosition.textContent = "⌖";
-  btnPosition.title = "Afficher ma position";
-  btnPosition.setAttribute("aria-pressed", "false");
   btnPosition.addEventListener("click", cyclerMode);
   flottants.appendChild(btnTrace);
+  flottants.appendChild(btnNord);
+  flottants.appendChild(btnPlus);
+  flottants.appendChild(btnMoins);
   flottants.appendChild(btnPosition);
   majBoutonTrace();
+  definirMode("inactif");
 
   function surPositionEcouteur(fn) { ecouteursPosition.push(fn); }
 
@@ -450,6 +552,11 @@ var Navigation = (function () {
     capCourant: capCourant,
     mode: function () { return mode; },
     definirMode: definirMode,
+    garderEcran: garderEcran,
+    appliquerReglages: appliquerReglages,
+    economieAuto: economieAuto,
+    basculerTrace: basculerTrace,
+    traceEnCours: function () { return !!traceEnCours; },
     ajouterSectionTraces: ajouterSectionTraces
   };
 })();

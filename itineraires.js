@@ -218,7 +218,9 @@ var Itineraires = (function () {
     afficher(it, false);
     suivi = { itineraire: it, prochaine: 1, index: 0 };
     Panneau.fermer();
-    if (Navigation.mode() === "inactif" || Navigation.mode() === "actif") Navigation.definirMode("cap");
+    // carte tournée dans le sens de la marche, sauf réglage contraire ; écran allumé tant qu'on est guidé
+    if (Navigation.mode() === "inactif" || Navigation.mode() === "actif") Navigation.definirMode(Carte.reglage("rotationMarche") !== false ? "cap" : "centre");
+    Navigation.garderEcran(true);
     hud.hidden = false;
     hudFleche.style.transform = "";
     majHud();
@@ -227,7 +229,8 @@ var Itineraires = (function () {
     if (!suivi) return;
     suivi = null;
     hud.hidden = true;
-    if (Navigation.mode() === "cap") Navigation.definirMode("actif");
+    Navigation.garderEcran(false);
+    if (Navigation.mode() === "cap") Navigation.definirMode("centre");
   }
   document.getElementById("hud-stop").addEventListener("click", arreterSuivi);
 
@@ -334,6 +337,10 @@ var Itineraires = (function () {
 
   // ---------- panneau ----------
   function ouvrirPanneau() {
+    if (!depart) {            // on part d'ordinaire de là où l'on est
+      var ici = Navigation.position();
+      if (ici) depart = { lon: ici.lon, lat: ici.lat, nom: "Ma position" };
+    }
     var corps = Panneau.ouvrir("Itinéraire", "", "itineraire");
     var el = Panneau.element;
 

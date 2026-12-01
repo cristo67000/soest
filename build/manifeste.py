@@ -16,11 +16,17 @@ import pathlib
 import re
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
-DOSSIERS = ["lib", "assets/glyphs", "assets/sprites", "icons", "img/sites"]
+DOSSIERS = ["lib", "assets/sprites", "icons", "img/sites"]
+# Glyphes : seules ces plages Unicode sont précachées (latin et ses extensions,
+# diacritiques, grec, cyrillique, ponctuation) — 24 fichiers au lieu de 768,
+# 2 Mo au lieu de 11. Les autres se mettent en cache à la première utilisation
+# (sw.js), et rendent un fichier vide hors ligne.
+POLICES = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"]
+PLAGES_GLYPHES = ["0-255", "256-511", "512-767", "768-1023", "1024-1279", "7680-7935", "8192-8447", "8448-8703"]
 RACINE_FICHIERS = ["index.html", "style.css", "manifest.webmanifest",
                    "panneau.js", "stockage.js", "telechargeur.js", "carte.js", "recherche.js", "transports.js", "horaires.js", "sites.js",
                    "lieux.js", "adresses.js", "navigation.js", "relief.js", "courbes-worker.js", "itineraires.js", "routage.js", "marches.js", "pieton.js",
-                   "miseajour.js", "pwa.js"]
+                   "interface.js", "miseajour.js", "pwa.js"]
 DATA = ["data/emprise.json", "data/version.json", "data/communes.json", "data/transports.json", "data/sites.json",
         "data/marches-noel.json", "data/graphe-pieton.bin", "data/pieton.json"]
 
@@ -32,6 +38,13 @@ def lister():
             chemins.append(rel)
         else:
             print("  (absent, ignoré :", rel + ")")
+    for police in POLICES:
+        for plage in PLAGES_GLYPHES:
+            rel = "assets/glyphs/%s/%s.pbf" % (police, plage)
+            if (RACINE / rel).is_file():
+                chemins.append(rel)
+    if (RACINE / "assets/glyphs/OFL.txt").is_file():
+        chemins.append("assets/glyphs/OFL.txt")
     for dossier in DOSSIERS:
         base = RACINE / dossier
         if not base.is_dir():

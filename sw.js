@@ -13,7 +13,7 @@ const PREFIXE = 'soest-app-';
    réinstalle un service worker que si son script a changé d'un octet. Sans
    cette ligne, une nouvelle version (nouveau precache.json) resterait
    invisible des appareils déjà installés. */
-const BUILD = '2026-12-01-1313';
+const BUILD = '2026-12-01-1334';
 let APP_CACHE = PREFIXE + 'initial';
 const PAQUETS = /\/data\/(fond|contexte|topo|relief|adresses)\//;
 
@@ -76,9 +76,21 @@ async function cacheDabord(request) {
   const cache = await cacheActuel();
   const encache = await cache.match(request, { ignoreSearch: true });
   if (encache) return encache;
-  const reponse = await fetch(request);
-  if (reponse.ok) cache.put(request, reponse.clone());
-  return reponse;
+  try {
+    const reponse = await fetch(request);
+    if (reponse.ok) cache.put(request, reponse.clone());
+    return reponse;
+  } catch (err) {
+    /* Seules les plages de glyphes latines, grecques et cyrilliques sont
+       précachées ; les autres écritures (quelques noms au bord de la carte
+       d'Europe) arrivent à la demande. Hors ligne, une plage jamais vue rend
+       un fichier de glyphes vide : ces caractères ne se dessinent pas, mais
+       le reste des étiquettes de la tuile s'affiche. */
+    if (/\/assets\/glyphs\/.*\.pbf$/.test(new URL(request.url).pathname)) {
+      return new Response(new Uint8Array(0), { status: 200, headers: { 'Content-Type': 'application/x-protobuf' } });
+    }
+    throw err;
+  }
 }
 
 async function reseauDabord(request) {

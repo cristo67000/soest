@@ -2,11 +2,12 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <!-- interactive-widget : le clavier réduit la page au lieu de recouvrir la recherche (Chrome, Firefox) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://photon.komoot.io https://valhalla1.openstreetmap.de https://router.project-osrm.org; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self'; manifest-src 'self'">
-  <meta name="theme-color" content="#2e7d4f">
-  <meta name="description" content="Carte de Soest (Westphalie) et de ses environs dans un rayon de 10 km, utilisable hors ligne : carte topographique officielle du Land, OpenStreetMap, relief, adresses, transports, lieux personnels, géolocalisation.">
+  <meta name="theme-color" content="#23683f">
+  <meta name="description" content="Soest (Westphalie) à pied, même sans réseau : plan détaillé, itinéraire piéton hors ligne, marchés de Noël avec leurs horaires, toilettes, bancs, cafés, carte topographique officielle, adresses, transports.">
   <title>Soest</title>
 
   <meta name="mobile-web-app-capable" content="yes">
@@ -16,8 +17,8 @@
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Soest">
-  <meta property="og:title" content="Soest — carte hors ligne de la ville et de ses environs">
-  <meta property="og:description" content="Soest et ses environs (±10 km) sur le téléphone, sans réseau : carte topographique officielle du Land, OpenStreetMap, relief, adresses, gare et arrêts de bus, vos lieux et coordonnées GPS.">
+  <meta property="og:title" content="Soest — la ville à pied, même sans réseau">
+  <meta property="og:description" content="Plan détaillé de Soest et de ses environs (±10 km) sur le téléphone, sans réseau : itinéraire à pied, marchés de Noël et leurs horaires, toilettes, bancs, cafés, carte topographique officielle, adresses, gare et arrêts de bus.">
   <meta property="og:url" content="https://cristo67000.github.io/soest/">
   <meta property="og:image" content="https://cristo67000.github.io/soest/icons/apercu-1200x630.png">
   <meta property="og:image:width" content="1200">
@@ -30,49 +31,78 @@
   <link rel="apple-touch-icon" href="icons/icon-512.png">
   <link rel="stylesheet" href="lib/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
+
+  <!-- Scripts différés : téléchargés en parallèle pendant la lecture de la page,
+       exécutés dans cet ordre une fois le document prêt. panneau et stockage
+       n'ont pas de dépendance, carte.js expose Carte, les modules suivants s'y
+       accrochent, interface.js relie la barre inférieure, pwa.js ferme la marche. -->
+  <script defer src="lib/maplibre-gl.js"></script>
+  <script defer src="lib/pmtiles.js"></script>
+  <script defer src="lib/basemaps.js"></script>
+  <script defer src="panneau.js"></script>
+  <script defer src="stockage.js"></script>
+  <script defer src="carte.js"></script>
+  <script defer src="recherche.js"></script>
+  <script defer src="navigation.js"></script>
+  <script defer src="routage.js"></script>
+  <script defer src="adresses.js"></script>
+  <script defer src="relief.js"></script>
+  <script defer src="transports.js"></script>
+  <script defer src="horaires.js"></script>
+  <script defer src="sites.js"></script>
+  <script defer src="lieux.js"></script>
+  <script defer src="itineraires.js"></script>
+  <script defer src="marches.js"></script>
+  <script defer src="pieton.js"></script>
+  <script defer src="interface.js"></script>
+  <script defer src="miseajour.js"></script>
+  <script defer src="pwa.js"></script>
 </head>
 <body>
-  <div id="carte"></div>
+  <a class="evitement" href="#barre-bas">Aller aux commandes</a>
 
+  <div id="carte" role="application" aria-label="Carte de Soest. Déplacement aux flèches, zoom avec plus et moins."></div>
+
+  <!-- Haut de l'écran : sur téléphone, seulement l'état du réseau. La recherche
+       y reste visible sur ordinateur ; sur téléphone elle s'ouvre en bas. -->
   <header id="barre">
     <div id="colonne-gauche">
-      <div id="recherche">
-        <input id="champ-recherche" type="search" placeholder="Adresse, lieu, coordonnées…"
-               autocomplete="off" spellcheck="false" enterkeyhint="search"
-               aria-label="Rechercher une adresse, un lieu ou des coordonnées">
-        <ul id="resultats" hidden></ul>
+      <div id="recherche" role="search">
+        <div id="recherche-ligne">
+          <input id="champ-recherche" type="search" placeholder="Adresse, lieu, toilettes, café…"
+                 autocomplete="off" spellcheck="false" enterkeyhint="search"
+                 role="combobox" aria-expanded="false" aria-controls="resultats" aria-autocomplete="list"
+                 aria-label="Rechercher une adresse, un lieu, un service ou des coordonnées">
+          <button id="recherche-fermer" type="button" aria-label="Fermer la recherche">✕</button>
+        </div>
+        <ul id="resultats" role="listbox" aria-label="Résultats de la recherche" hidden></ul>
       </div>
       <div id="chips">
-        <!-- visible pendant la saison des marchés de Noël (marches.js) -->
-        <button id="chip-marches" type="button" class="chip chip-marches" hidden><span aria-hidden="true">🎄</span> Marchés de Noël <span class="chip-etat"></span></button>
-        <button id="chip-lieux" type="button" class="chip" hidden>Mes lieux</button>
-        <button id="chip-itineraire" type="button" class="chip" hidden>Itinéraire</button>
-        <button id="chip-horsligne" type="button" class="chip">Hors ligne</button>
-        <button id="chip-reglages" type="button" class="chip">Réglages</button>
+        <button id="chip-horsligne" type="button" class="chip chip-reseau">Hors ligne</button>
       </div>
     </div>
     <div id="boutons">
       <button id="btn-fond" type="button" title="Fond de carte : topographique officielle ou OpenStreetMap" aria-label="Changer de fond de carte">Topo</button>
-      <button id="btn-theme" type="button" title="Basculer clair / sombre" aria-label="Basculer clair / sombre">◐</button>
+      <button id="btn-theme" type="button" title="Thème : automatique, clair, sombre" aria-label="Changer de thème">◐</button>
     </div>
   </header>
 
-  <!-- boutons flottants de navigation (remplis par navigation.js) -->
-  <div id="flottants"></div>
+  <!-- zoom, nord, position (remplis par navigation.js) -->
+  <div id="flottants" role="group" aria-label="Carte : zoom, orientation, position"></div>
 
-  <aside id="fiche" hidden aria-live="polite">
+  <aside id="fiche" hidden role="dialog" aria-labelledby="fiche-titre" tabindex="-1">
     <div id="fiche-entete">
       <div>
-        <h2 id="fiche-titre"></h2>
+        <h2 id="fiche-titre" tabindex="-1"></h2>
         <p id="fiche-sous-titre"></p>
       </div>
-      <button id="fiche-fermer" type="button" aria-label="Fermer">✕</button>
+      <button id="fiche-fermer" type="button" aria-label="Fermer le volet">✕</button>
     </div>
     <div id="fiche-corps"></div>
   </aside>
 
   <div id="message" class="message" hidden role="status"></div>
-  <!-- état du réseau, pour les lecteurs d'écran (le bouton « Hors ligne » le montre à l'œil) -->
+  <!-- état du réseau, pour les lecteurs d'écran (le bouton du haut le montre à l'œil) -->
   <div id="annonce-reseau" class="lecteur-seul" role="status" aria-live="polite"></div>
 
   <!-- nouvelle version prête : rien ne bascule sans un clic (miseajour.js) -->
@@ -82,37 +112,44 @@
     <button id="b-maj-plus-tard" type="button">Plus tard</button>
   </div>
 
-  <!-- guidage à vol d'oiseau vers un lieu (navigation.js) -->
-  <div id="hud" hidden>
+  <!-- guidage : bandeau qui prend la place de la barre inférieure (navigation.js, itineraires.js) -->
+  <div id="hud" hidden role="region" aria-label="Guidage">
     <div id="hud-fleche" aria-hidden="true">➤</div>
-    <div id="hud-texte">
+    <div id="hud-texte" aria-live="polite">
       <div id="hud-ligne1"><span id="hud-distance">…</span> <span id="hud-nom"></span></div>
       <div id="hud-detail"></div>
     </div>
     <button id="hud-stop" type="button" aria-label="Arrêter le guidage">✕</button>
   </div>
 
-  <script src="lib/maplibre-gl.js"></script>
-  <script src="lib/pmtiles.js"></script>
-  <script src="lib/basemaps.js"></script>
-  <!-- ordre imposé : panneau et stockage n'ont pas de dépendance, carte.js
-       expose Carte, les modules suivants s'y accrochent, pwa.js ferme la marche. -->
-  <script src="panneau.js"></script>
-  <script src="stockage.js"></script>
-  <script src="carte.js"></script>
-  <script src="recherche.js"></script>
-  <script src="navigation.js"></script>
-  <script src="routage.js"></script>
-  <script src="adresses.js"></script>
-  <script src="relief.js"></script>
-  <script src="transports.js"></script>
-  <script src="horaires.js"></script>
-  <script src="sites.js"></script>
-  <script src="lieux.js"></script>
-  <script src="itineraires.js"></script>
-  <script src="marches.js"></script>
-  <script src="pieton.js"></script>
-  <script src="miseajour.js"></script>
-  <script src="pwa.js"></script>
+  <!-- Commandes principales, sous le pouce. Les identifiants « chip-… » sont
+       ceux qu'attendent itineraires.js, marches.js et lieux.js. -->
+  <nav id="barre-bas" aria-label="Commandes principales">
+    <button id="barre-chercher" type="button" class="bouton-barre">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+      <span>Chercher</span>
+    </button>
+    <button id="chip-itineraire" type="button" class="bouton-barre" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="6" cy="19" r="2.3"/><circle cx="18" cy="5" r="2.3"/><path d="M8.3 19H14a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.7"/></svg>
+      <span>Itinéraire</span>
+    </button>
+    <button id="barre-autour" type="button" class="bouton-barre">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22"/></svg>
+      <span>Autour</span>
+    </button>
+    <button id="chip-marches" type="button" class="bouton-barre barre-marches" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2.5 16 8h-2l3.5 5H15l4 5.5H5L9 13H6.5L10 8H8z"/><path d="M12 18.5V22"/></svg>
+      <span>Marchés</span>
+      <span class="chip-etat lecteur-seul"></span>
+    </button>
+    <button id="chip-lieux" type="button" class="bouton-barre" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/></svg>
+      <span>Favoris</span>
+    </button>
+    <button id="barre-plus" type="button" class="bouton-barre">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span>Plus</span>
+    </button>
+  </nav>
 </body>
 </html>

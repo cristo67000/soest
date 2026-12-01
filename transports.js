@@ -237,10 +237,13 @@ var Transports = (function () {
       if (n.length < 2 || Recherche.analyserCoordonnees(q)) return Promise.resolve([]);
       return charger().then(function (d) {
         var trouves = [];
+        // « gare », « Bahnhof », « train » : la gare de Soest s'appelle « Soest », on la donne quand même
+        var gares = /^(gare|gares|bahnhof|train|trains|zug)$/.test(n);
         for (var i = 0; i < d.arrets.length && trouves.length < 30; i++) {
           var pos = d.arretsNorm[i].indexOf(n);
-          if (pos === -1) continue;
           var a = d.arrets[i];
+          if (pos === -1 && gares && a[3] === "train") pos = 0;
+          if (pos === -1) continue;
           trouves.push([pos === 0 ? 0 : 1, a[3] === "train" ? 0 : 1, -a[4].length, i]);
         }
         trouves.sort(function (x, y) { return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });

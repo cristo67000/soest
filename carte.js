@@ -8,7 +8,11 @@ var Carte = (function () {
   var URL_GLYPHES = new URL("assets/glyphs/", location.href).href + "{fontstack}/{range}.pbf";
   var CLE_REGLAGES = "soest.reglages";
   var DEFAUTS = {
-    theme: matchMedia("(prefers-color-scheme: dark)").matches ? "sombre" : "clair",
+    themeMode: "auto",     // "auto" : sombre la nuit (soleil couché à Soest) ou si le téléphone est en sombre ; "clair" ; "sombre"
+    theme: "clair",        // thème effectif, recalculé au démarrage d'après themeMode
+    gants: false,          // boutons et textes plus grands
+    rotationMarche: true,  // carte tournée dans le sens de la marche pendant un itinéraire
+    economie: false,       // position relevée toutes les 10 s, rafraîchissements espacés
     fond: "topo",          // "topo" : carte topographique officielle du Land (paquet topo) ; "osm" : fond vectoriel seul
     transports: true,      // arrêts et lignes de bus et de train (transports.js)
     sites: true,           // musées, églises, parcs, mairies, piscines, hôpitaux… cliquables (sites.js)
@@ -30,7 +34,10 @@ var Carte = (function () {
   var ZOOM_PLAN_PIETON = 17;   // début du fondu de la carte topographique vers le plan vectoriel
   var GENRES_POI_EXCLUS = ["fast_food", "supermarket", "convenience", "beauty",
                            "park", "garden", "zoo", "stadium", "university", "library", "post_office", "townhall", "attraction", "museum", "theatre",
-                           "bus_stop", "station"];   // arrêts et gares : dessinés par transports.js
+                           "bus_stop", "station",    // arrêts et gares : dessinés par transports.js
+                           // dessinés par pieton.js, avec une fiche (horaires, cuisine, téléphone…)
+                           "restaurant", "cafe", "bar", "pub", "biergarten", "bakery", "ice_cream", "food_court",
+                           "toilets", "atm", "bench", "drinking_water", "fountain", "parking", "bicycle_parking", "playground"];
 
   var reglages = chargerReglages();
   var archives = {};        // cle de paquet -> pmtiles.PMTiles
@@ -51,11 +58,50 @@ var Carte = (function () {
     try { localStorage.setItem(CLE_REGLAGES, JSON.stringify(reglages)); } catch (e) { /* mode privé */ }
   }
   function reglage(nom) { return reglages[nom]; }
+
+  /* Le soleil est-il levé à Soest ? Équation du temps et déclinaison par les
+     séries de la NOAA : à la minute près, bien assez pour changer de thème.
+     Le 1er décembre, coucher à 16 h 22 (heure d'Allemagne). */
+  function soleilLeve(date) {
+    var rad = Math.PI / 180, lat = 51.5711, lon = 8.1056;
+    var jour = Math.floor((Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000);
+    var g = 2 * Math.PI / 365 * (jour - 1 + (date.getUTCHours() - 12) / 24);
+    var equation = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+    var declinaison = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g)
+                    - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    var cosH = (Math.cos(90.833 * rad) - Math.sin(lat * rad) * Math.sin(declinaison)) / (Math.cos(lat * rad) * Math.cos(declinaison));
+    if (cosH > 1) return false;
+    if (cosH < -1) return true;
+    var demiJour = 4 * Math.acos(cosH) / rad;                 // minutes entre le lever et midi solaire
+    var midi = 720 - 4 * lon - equation;                      // midi solaire, en minutes UTC
+    var minutes = date.getUTCHours() * 60 + date.getUTCMinutes() + date.getUTCSeconds() / 60;
+    return minutes > midi - demiJour && minutes < midi + demiJour;
+  }
+  function themeVoulu() {
+    if (reglages.themeMode === "clair" || reglages.themeMode === "sombre") return reglages.themeMode;
+    return !soleilLeve(new Date()) || matchMedia("(prefers-color-scheme: dark)").matches ? "sombre" : "clair";
+  }
+  function suivreLeSoleil() {
+    if (reglages.themeMode === "auto" && reglages.theme !== themeVoulu()) definirReglage("theme", themeVoulu());
+  }
+  function couleurDeBarre() {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", reglages.theme === "sombre" ? "#1b1e21" : "#23683f");
+  }
+  reglages.theme = themeVoulu();
+  document.body.classList.toggle("gants", !!reglages.gants);
+
   function definirReglage(nom, valeur) {
     if (reglages[nom] === valeur) return;
     reglages[nom] = valeur;
     sauverReglages();
-    if (nom === "theme") document.body.classList.toggle("sombre", valeur === "sombre");
+    if (nom === "themeMode") { majBoutonTheme(); definirReglage("theme", themeVoulu()); return; }
+    if (nom === "gants") { document.body.classList.toggle("gants", !!valeur); if (carte) carte.resize(); return; }
+    if (nom === "rotationMarche" || nom === "economie") {
+      if (window.Navigation && Navigation.appliquerReglages) Navigation.appliquerReglages();
+      return;
+    }
+    if (nom === "theme") { document.body.classList.toggle("sombre", valeur === "sombre"); couleurDeBarre(); }
     if (nom === "troisD" && carte && carte.getLayer("batiments-3d")) {
       carte.setLayoutProperty("batiments-3d", "visibility", valeur ? "visible" : "none");
       carte.easeTo({ pitch: valeur ? 55 : 0, duration: 600 });
@@ -90,6 +136,10 @@ var Carte = (function () {
   }
   function themeSombre() { return reglages.theme === "sombre"; }
   document.body.classList.toggle("sombre", themeSombre());
+  couleurDeBarre();
+  setInterval(suivreLeSoleil, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") suivreLeSoleil(); });
+  try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", suivreLeSoleil); } catch (e) { /* vieux Safari */ }
 
   // ---------- archives PMTiles et protocole soest:// ----------
   function archive(cle) {
@@ -220,7 +270,9 @@ var Carte = (function () {
          la carte agrandie, qui ne s'estompe qu'entre 19 et 20. */
       var fondu = reglages.pietonAuto !== false ? [ZOOM_PLAN_PIETON, 1, ZOOM_PLAN_PIETON + 0.6, 0] : [19, 1, 20, 0];
       var peintureTopo = { "raster-fade-duration": 150, "raster-opacity": ["interpolate", ["linear"], ["zoom"]].concat(fondu) };
-      if (themeSombre()) Object.assign(peintureTopo, { "raster-brightness-max": 0.82, "raster-saturation": -0.2, "raster-contrast": 0.05 });
+      /* De nuit, la carte imprimée sur fond blanc éblouit : on l'assombrit franchement,
+         en gardant du contraste pour que rues et noms restent lisibles. */
+      if (themeSombre()) Object.assign(peintureTopo, { "raster-brightness-max": 0.6, "raster-brightness-min": 0.02, "raster-saturation": -0.35, "raster-contrast": 0.15 });
       couches.push({ id: "topo", type: "raster", source: "topo", minzoom: 10, paint: peintureTopo });
     }
 
@@ -310,11 +362,13 @@ var Carte = (function () {
     minZoom: 3,
     maxZoom: 20,
     maxPitch: 70,
-    attributionControl: { compact: true },
+    attributionControl: false,
     fadeDuration: 150
   });
 
   carte.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+  // mentions © en haut à droite : le bas de l'écran appartient aux commandes
+  carte.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
   carte.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), "bottom-left");
 
   /* L'attribution compacte s'ouvre dépliée au premier rendu et masque les
@@ -392,8 +446,12 @@ var Carte = (function () {
       "(façades, chemins, escaliers, passages). Désactivé, la carte topographique agrandie reste affichée."));
 
     corps.appendChild(el("h3", "", "Affichage"));
-    corps.appendChild(inter("Thème sombre", themeSombre(), function (v) { definirReglage("theme", v ? "sombre" : "clair"); },
-      "La carte topographique est légèrement assombrie ; le fond OpenStreetMap passe en sombre."));
+    corps.appendChild(Panneau.choix([["auto", "Thème auto"], ["clair", "Clair"], ["sombre", "Sombre"]], reglages.themeMode,
+      function (v) { definirReglage("themeMode", v); },
+      "Automatique : sombre du coucher au lever du soleil à Soest, ou quand le téléphone est en mode sombre. " +
+      "La carte topographique est alors assombrie ; le fond OpenStreetMap passe en sombre."));
+    corps.appendChild(inter("Mode gants", reglages.gants, function (v) { definirReglage("gants", v); },
+      "Boutons et textes encore plus grands."));
     corps.appendChild(inter("Noms de lieux en français", reglages.nomsFrancais, function (v) { definirReglage("nomsFrancais", v); },
       "Pour le dézoom (Cologne, Munich…) : autour de Soest, les noms sont les mêmes dans les deux cas."));
     corps.appendChild(inter("Commerces et services", reglages.pois, function (v) { definirReglage("pois", v); },
@@ -421,6 +479,11 @@ var Carte = (function () {
       corps.appendChild(inter("Recherche en ligne de secours", reglages.enLigne, function (v) { definirReglage("enLigne", v); },
         "Interroge photon.komoot.io (OpenStreetMap) quand le réseau est là : commerces, lieux-dits, adresses hors paquet."));
     }
+    corps.appendChild(el("h3", "", "En marchant"));
+    corps.appendChild(inter("Carte tournée dans le sens de la marche", reglages.rotationMarche !== false, function (v) { definirReglage("rotationMarche", v); },
+      "Pendant un itinéraire et au second appui sur le bouton de position. Désactivé, le nord reste en haut."));
+    corps.appendChild(inter("Économie de batterie", reglages.economie, function (v) { definirReglage("economie", v); },
+      "Position relevée toutes les 10 secondes au lieu d'en continu ; boussole et carte rafraîchies moins souvent. S'active d'elle-même sous 20 % de batterie."));
     if (window.Relief) {
       corps.appendChild(el("h3", "", "Relief"));
       corps.appendChild(inter("Ombrage du relief", reglages.relief, function (v) { definirReglage("relief", v); },
@@ -456,11 +519,20 @@ var Carte = (function () {
     corps.appendChild(el("p", "note", "Fond © les contributeurs OpenStreetMap (ODbL) via Protomaps ; carte topographique © Geobasis NRW (Datenlizenz Deutschland – Zero 2.0). Tout reste sur votre appareil : aucun compte, aucun envoi."));
   }
 
-  document.getElementById("chip-reglages").addEventListener("click", ouvrirReglages);
-  document.getElementById("btn-theme").addEventListener("click", function () {
-    definirReglage("theme", themeSombre() ? "clair" : "sombre");
+  var boutonTheme = document.getElementById("btn-theme");
+  function majBoutonTheme() {
+    var libelle = { auto: "automatique", clair: "clair", sombre: "sombre" }[reglages.themeMode] || "automatique";
+    boutonTheme.textContent = reglages.themeMode === "auto" ? "A" : "◐";
+    boutonTheme.title = "Thème : " + libelle + " (cliquer pour changer)";
+    boutonTheme.setAttribute("aria-label", "Thème : " + libelle + ". Changer de thème.");
+  }
+  boutonTheme.addEventListener("click", function () {
+    var suivant = { auto: "clair", clair: "sombre", sombre: "auto" }[reglages.themeMode] || "auto";
+    definirReglage("themeMode", suivant);
+    Panneau.message("Thème " + { auto: "automatique", clair: "clair", sombre: "sombre" }[suivant]);
     if (Panneau.estOuvert("reglages")) ouvrirReglages();
   });
+  majBoutonTheme();
 
   // ---------- bouton de fond (en-tête) ----------
   var boutonFond = document.getElementById("btn-fond");
@@ -487,6 +559,7 @@ var Carte = (function () {
     themeSombre: themeSombre,
     fondTopo: function () { return reglages.fond === "topo"; },
     ZOOM_PLAN_PIETON: ZOOM_PLAN_PIETON,
+    soleilLeve: soleilLeve,
     surStyle: surStyle,
     allerA: allerA,
     marquer: marquer,

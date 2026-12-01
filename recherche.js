@@ -17,6 +17,35 @@ var Recherche = (function () {
     return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
   }
 
+  /* Petit lexique des panneaux : [français, allemand]. Affiché dans les
+     crédits, et utilisé pour comprendre une recherche tapée en français
+     (« gare » trouve aussi « Bahnhof », « hôtel de ville » « Rathaus »). */
+  var LEXIQUE = [
+    ["gare", "Bahnhof"], ["hôtel de ville, mairie", "Rathaus"], ["marché, place du marché", "Markt, Marktplatz"],
+    ["marché de Noël", "Weihnachtsmarkt"], ["vieille ville", "Altstadt"], ["zone piétonne", "Fußgängerzone"],
+    ["rue", "Straße"], ["ruelle", "Gasse"], ["chemin", "Weg"], ["place", "Platz"], ["église", "Kirche"],
+    ["collégiale, cathédrale", "Dom"], ["parvis d'église", "Kirchhof"], ["cimetière", "Friedhof"],
+    ["porte de ville", "Tor"], ["rempart", "Wall"], ["tour", "Turm"], ["pont", "Brücke"], ["étang", "Teich"],
+    ["moulin", "Mühle"], ["château", "Schloss, Burg"], ["musée", "Museum"], ["hôpital", "Krankenhaus"],
+    ["pharmacie", "Apotheke"], ["école", "Schule"], ["sortie", "Ausgang"], ["entrée", "Eingang"],
+    ["ouvert, fermé", "geöffnet, geschlossen"]
+  ];
+  var TRADUCTIONS = {
+    "gare": "bahnhof", "hotel de ville": "rathaus", "mairie": "rathaus", "place du marche": "markt", "vieille ville": "altstadt",
+    "zone pietonne": "fussgangerzone", "eglise": "kirche", "collegiale": "dom", "cathedrale": "dom", "cimetiere": "friedhof",
+    "rempart": "wall", "remparts": "wall", "tour": "turm", "pont": "brucke", "etang": "teich", "moulin": "muhle",
+    "chateau": "schloss", "hopital": "krankenhaus", "ecole": "schule", "porte": "tor"
+  };
+  /* Requête en allemand si elle contient un mot du lexique, sinon null. */
+  function traduire(q) {
+    var n = normaliser(q), change = false;
+    Object.keys(TRADUCTIONS).sort(function (a, b) { return b.length - a.length; }).forEach(function (fr) {
+      var motif = new RegExp("(^|\\s)" + fr + "(?=\\s|$)");
+      if (motif.test(n)) { n = n.replace(motif, "$1" + TRADUCTIONS[fr]); change = true; }
+    });
+    return change ? n : null;
+  }
+
   // ---------- coordonnées ----------
   /* Accepte : « 48.5814, 7.7507 », « 48,5814 7,7507 », « N 48.5814 E 7.7507 »,
      « 48°34'53"N 7°45'03"E », « 48° 34.88' N, 7° 45.04' E », « geo:48.58,7.75 »,
@@ -103,6 +132,7 @@ var Recherche = (function () {
       });
     }
     if (normaliser(q).length < 2) return Promise.resolve(base);
+    var traduite = traduire(q);
     var parFournisseur = fournisseurs.map(function () { return []; });
     function assembler() {
       var resultats = base.slice();
@@ -121,6 +151,20 @@ var Recherche = (function () {
       return Promise.resolve().then(function () { return f.chercher(q, maximum || 8); })
         .catch(function (e) { console.warn("recherche " + f.nom + " :", e); return []; })
         .then(function (l) {
+          // même question en allemand, sauf au service en ligne (une requête à la fois chez Photon)
+          if (!traduite || f.nom === "en ligne") return l;
+          return Promise.resolve().then(function () { return f.chercher(traduite, maximum || 8); }).catch(function () { return []; })
+            .then(function (l2) {
+              var vus = {};
+              return (l || []).concat((l2 || []).map(function (e) { if (e.score !== undefined) e.score += 1; return e; })).filter(function (e) {
+                var cle = e.libelle + "|" + (e.lon || 0).toFixed(4) + "|" + (e.lat || 0).toFixed(4);
+                if (vus[cle]) return false;
+                vus[cle] = true;
+                return true;
+              });
+            });
+        })
+        .then(function (l) {
           parFournisseur[i] = l || [];
           if (onPartiel && parFournisseur[i].length) onPartiel(assembler());
         });
@@ -133,6 +177,8 @@ var Recherche = (function () {
     liste.textContent = "";
     selection = -1;
     affiches = [];
+    champ.setAttribute("aria-expanded", "false");
+    champ.removeAttribute("aria-activedescendant");
   }
 
   function choisir(entree) {
@@ -199,8 +245,11 @@ var Recherche = (function () {
       vide.textContent = "Aucun résultat";
       liste.appendChild(vide);
     }
-    resultats.forEach(function (entree) {
+    resultats.forEach(function (entree, rang) {
       var li = document.createElement("li");
+      li.id = "resultat-" + rang;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", "false");
       var lib = document.createElement("span");
       lib.className = "libelle";
       lib.textContent = entree.libelle;
@@ -218,6 +267,8 @@ var Recherche = (function () {
       liste.appendChild(li);
     });
     liste.hidden = false;
+    champ.setAttribute("aria-expanded", "true");
+    champ.removeAttribute("aria-activedescendant");
   }
 
   function lancer() {
@@ -235,9 +286,11 @@ var Recherche = (function () {
   function majSelection(delta) {
     var items = liste.querySelectorAll("li:not(.vide)");
     if (items.length === 0) return;
-    if (selection >= 0) items[selection].classList.remove("actif");
+    if (selection >= 0) { items[selection].classList.remove("actif"); items[selection].setAttribute("aria-selected", "false"); }
     selection = (selection + delta + items.length) % items.length;
     items[selection].classList.add("actif");
+    items[selection].setAttribute("aria-selected", "true");
+    champ.setAttribute("aria-activedescendant", items[selection].id);
     items[selection].scrollIntoView({ block: "nearest" });
   }
 
@@ -267,6 +320,8 @@ var Recherche = (function () {
     analyserCoordonnees: analyserCoordonnees,
     formaterCoordonnees: formaterCoordonnees,
     formaterDms: formaterDms,
-    normaliser: normaliser
+    normaliser: normaliser,
+    traduire: traduire,
+    lexique: LEXIQUE
   };
 })();

@@ -160,7 +160,7 @@ var Sites = (function () {
       if (!s) return;
       var c = categorie(s);
       var el = Panneau.element;
-      var corps = Panneau.ouvrir(s.nom, c[0] + (s.adresse ? " · " + s.adresse : ""), "site");
+      var corps = Panneau.ouvrir(s.nom, c[0] + (s.adresse ? " · " + s.adresse : ""), "site", { langue: "de" });
 
       if (s.photo) {
         var figure = el("figure", "photo-site");
