@@ -24,6 +24,8 @@ et le calcul d'itinéraires (Valhalla/OSRM publics).
 | — | `data/communes.json` : 148 localités (`place=*`) | 10 Ko, précaché | `build/adresses.py` |
 | — | `data/sites.json` : 370 lieux et services publics (OSM) dont 86 avec descriptif Wikipédia/Wikidata et 75 avec photo Commons (`img/sites/*.webp`, 640 px) | 4,6 Mo, précachés | `build/sites.py` |
 | — | `data/marches-noel.json` : marchés de Noël de la saison (3 marchés, 8 lieux), dates, horaires, sources, contours | 11 Ko, précaché | à la main + `build/marches.py` (contours) |
+| — | `data/graphe-pieton.bin` : graphe d'itinéraire à pied de toute l'emprise (26 233 nœuds, 33 670 arêtes, 2 998 km, 2 013 noms de rues) | 0,55 Mo gzip (1,03 Mo), précaché | `build/pieton.py` |
+| — | `data/pieton.json` : 2 507 points utiles au piéton (12 natures) et tracé des remparts | 0,12 Mo, précaché | `build/pieton.py` |
 
 L'emprise (`build/emprise.py` → `build/emprise.geojson`, `data/emprise.json`) est le carré
 géographique de 20 km de côté centré sur 51,5711 N / 8,1056 E (400 km²) : pas de limite
@@ -76,8 +78,9 @@ segmentés) → `stockage.js` → `carte.js` (style Protomaps clair/sombre, couc
 réglages persistants, protocole, emprise, bouton « Topo / OSM ») → `recherche.js`
 (coordonnées GPS en décimal/DMS/geo:, agrégation des fournisseurs par score) →
 `navigation.js` (position, cap boussole, suivi/orientation, guidage à vol d'oiseau, traces
-GPX) → `adresses.js` → `relief.js` (+ `courbes-worker.js`) → `transports.js` → `lieux.js` →
-`itineraires.js` → `marches.js` (marchés de Noël) → `pwa.js` (service worker, panneau Hors ligne).
+GPX) → `routage.js` (itinéraire à pied sur l'appareil, sans carte ni DOM) → `adresses.js` → `relief.js` (+ `courbes-worker.js`) → `transports.js` → `lieux.js` →
+`itineraires.js` → `marches.js` (marchés de Noël) → `pieton.js` (détails piétons) → `pwa.js`
+(service worker, panneau Hors ligne, indicateur de réseau).
 
 Chaque module pose ses sources et couches via `Carte.surStyle(fn)` : `fn` est rejouée à
 chaque reconstruction du style (thème, langue, fond), donc idempotente.
@@ -160,6 +163,72 @@ l'utilisateur (`soest.marches`) est mémorisé avec la saison : il ne masque pas
 Fournisseur de recherche « marchés » (priorité 16, score 5 en saison) : « noël »,
 « weihnachtsmarkt », nom d'un marché ou d'une place.
 
+### Itinéraire à pied hors ligne (`routage.js`, `build/pieton.py`, phase 1 du 2026-12-01)
+
+**Graphe.** `build/pieton.py` lit en une passe les `highway=*` praticables à pied de
+l'emprise (+ 0,004°) : exclus `foot=no|private|use_sidepath`, `access=no|private` sans
+`foot=yes`, autoroutes, couloirs intérieurs. Les chemins sont coupés aux carrefours (nœud
+partagé ou extrémité) ; une boucle sur un seul carrefour est coupée en deux. Les **places
+piétonnes** (`area=yes`) n'ont qu'un pourtour dans OSM : on ajoute une arête droite entre
+chaque paire d'entrées quand elle reste dans la place (19 traversées), sinon tout
+itinéraire contournerait le Petrikirchhof. Seule la plus grande composante connexe est
+gardée (357 arêtes écartées, 115 îlots). Chaque arête porte 12 bits : classe (piéton,
+escalier, zone de rencontre, desserte, tertiaire, secondaire, primaire), revêtement (lisse,
+pavés, non revêtu), éclairage, passage couvert, parc ou bois (milieu de l'arête dans un
+polygone vert, `STRtree`), rampe d'escalier, traversée de place, `wheelchair=no`.
+
+**Fichier.** `SOGRP1` : en-tête JSON (compteurs, noms de rues, position des blocs) puis
+tableaux typés alignés sur 4 octets — nœuds `Int32` en millionièmes de degré, extrémités
+`Uint32`, attributs et index de nom `Uint16`, tracés en écarts `Int16` depuis le nœud A —
+le tout gzippé (0,55 Mo pour 400 km² : toute l'emprise tient, pas seulement la commune).
+`routage.js` le décompresse (`DecompressionStream`), pose des vues typées dessus sans
+copie, calcule les longueurs, le voisinage (CSR) et une grille de 55 m pour l'accrochage :
+≈ 60 ms à l'ouverture.
+
+**Calcul.** A* à tas binaire, heuristique = distance à vol d'oiseau. Le coût d'une arête est
+sa longueur × un facteur **toujours ≥ 1** (l'heuristique reste admissible) lu dans une table
+de 4 096 entrées par jeu d'options : profil « court » (1, escalier 1,15) ou « agréable »
+(chemin piéton 1,15 — 1,0 dans un parc —, desserte 1,4, tertiaire 1,9, secondaire 2,3,
+primaire 2,8) ; `sansEscaliers` rend les escaliers infranchissables (× 5 s'ils ont une
+rampe) ; `eviterPaves` × 2,2 ; `eclaire` × 2 sans éclairage, × 1,2 si inconnu ; arêtes
+dans une zone à contourner × 6. Départ et arrivée s'accrochent au tronçon *praticable* le
+plus proche (250 m au plus) et le calcul part des deux extrémités de l'arête. Gare → Markt :
+2 ms ; Soest → Bad Sassendorf (5 km) : 2 ms. Le tour (`Routage.tour`) essaie toutes les
+permutations (≤ 8 étapes) avec élagage sur les coûts de trajet mémorisés.
+
+**Consignes.** Une étape s'ouvre quand la voie change de nom ou de nature (escalier, place,
+passage), ou quand elle tourne de plus de 50° à un vrai carrefour ; le virage se mesure sur
+les 12 derniers et 12 premiers mètres. Les étapes ont le format de `itineraires.js`
+(`instruction`, `distance`, `lon`, `lat`, `_idx` dans le tracé) : suivi, bandeau, GPX et
+enregistrement fonctionnent sans changement.
+
+**Dans `itineraires.js`.** « À pied » est le mode par défaut et passe d'abord par
+`Routage` ; le serveur Valhalla ne sert plus que hors de la zone du graphe. Si rien ne
+passe sans escalier, on rend le trajet avec escaliers et on le dit. `projeter()` projette
+désormais sur les segments (et non sur le sommet le plus proche), en cherchant d'abord
+autour du dernier segment connu : un tour qui repasse au même endroit ne saute plus d'un
+passage à l'autre. En suivi, à plus de 45 m du tracé avec une position précise à moins de
+40 m, l'itinéraire est recalculé depuis la position (au plus toutes les 8 s).
+
+**Affluence.** Aucune mesure de fréquentation n'existe : `Marches.affluence()` l'*estime*
+(marché ouvert, du vendredi au dimanche ou après 16 h en semaine) et l'interface le dit
+partout où elle s'en sert. Les polygones viennent de `marches-noel.json` au moment du
+calcul : mettre à jour les marchés ne demande pas de reconstruire le graphe.
+
+### Plan piéton (`pieton.js`, `carte.js`)
+
+Fond « Topo » : la couche raster s'efface entre les zooms 17 et 17,6 (réglage `pietonAuto`,
+activé par défaut — coupé, on retrouve le fondu 19 → 20 du 2026-11-01). Dessous, le style
+Protomaps (tuiles de zoom 15 agrandies, géométrie au décimètre) reçoit un contour de
+bâtiments (`batiments-contour`). `pieton.js` ajoute, avant `reperes-modules` : remparts,
+chemins piétons en tirets (seulement là où le plan vectoriel est visible, la carte
+topographique ayant les siens), passages couverts, escaliers (tirets courts et larges, comme
+des marches) — ces trois lignes sont tirées du graphe par `Routage.details()`, sans donnée
+en double — et les points de `pieton.json`, chacun avec son zoom d'apparition (toilettes,
+distributeurs 15 ; grands parkings 14,5 ; bancs 17,5). Recherche : un mot désignant une
+nature (« wc », « geldautomat », « banc »…) rend les quatre points les plus proches de la
+position, à défaut du centre de la carte.
+
 ### Adresses (`adresses.js`)
 Paquet binaire gzippé (`SOADR1`, en-tête JSON + 4 tableaux alignés : numéro u16, suffixe u16,
 lon/lat i32 en millionièmes), décompressé en mémoire au premier usage (paquet installé
@@ -173,7 +242,7 @@ Ombrage (`hillshade`), terrain 3D, courbes calculées sur l'appareil (worker mar
 carte topographique, qui porte déjà ses propres courbes.
 
 ### Mise à jour de l'application (`miseajour.js`, `sw.js`)
-Service worker à cache unique versionné par `build` (`data/precache.json`, 886 fichiers) ;
+Service worker à cache unique versionné par `build` (`data/precache.json`, 890 fichiers) ;
 la nouvelle version attend un clic sur le bandeau (`skipWaiting` sur message), revérification
 au retour à l'écran, au plus toutes les 15 minutes. Les paquets (`data/fond|contexte|topo|
 relief|adresses/`) ne passent jamais par le service worker.
@@ -246,6 +315,14 @@ Propres à Soest :
   écoute désormais sur les deux. Dans ce volet, les requêtes émises par un service worker
   n'aboutissent pas : la recette hors ligne passe par `build/recette_hors_ligne.mjs`
   (navigateur sans interface, serveur réellement coupé), pas par le volet.
+- **Heredocs longs dans Git Bash** (2026-12-01, encore) : un script Python de 200 lignes
+  passé par `python - <<'EOF'` échoue sur les apostrophes ; l'écrire dans `build/cache/`
+  (ignoré par git) et le lancer.
+- **`fetch()` de Node et serveur tué** : les connexions gardées ouvertes font planter le
+  processus (assertion d'undici sous Windows) ; la recette sonde les ports avec `net`.
+- **Un test qui ne peut pas échouer n'est pas un test** : la sonde « le serveur est
+  injoignable » passait par le service worker, qui répond depuis son cache ; retirée, c'est
+  le script qui vérifie que le port est fermé avant de recharger.
 - Une place OSM peut être faite de plusieurs surfaces qui ne se touchent que par un coin
   (Petrikirchhof nord et sud) : `polygones` est une liste d'anneaux, pas un contour unique.
 - Les `historic=memorial` d'OSM sont aux trois quarts des **Stolpersteine** (plaques

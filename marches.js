@@ -112,6 +112,24 @@ var Marches = (function () {
   }
   function classe(code) { return code === "ouvert" || code === "bientot" ? code : "ferme"; }
 
+  /* Places à contourner pour un itinéraire « au calme ». Faute de mesure de
+     fréquentation, c'est une estimation assumée : un marché ouvert est dit à
+     l'affluence du vendredi au dimanche, et les autres jours à partir de 16 h.
+     Rend { zones: [anneaux], noms: [marchés concernés] }. */
+  function affluence(maintenant) {
+    var resultat = { zones: [], noms: [] };
+    if (!donnees) return resultat;
+    var t = instant(maintenant), jour = jourSemaine(t.iso);
+    donnees.marches.forEach(function (m) {
+      var code = etat(m, maintenant).code;
+      if (code !== "ouvert" && code !== "bientot") return;
+      if (jour < 4 && t.minute < 16 * 60) return;
+      resultat.noms.push(m.nom);
+      m.lieux.forEach(function (l) { (l.polygones || []).forEach(function (a) { resultat.zones.push(a); }); });
+    });
+    return resultat;
+  }
+
   function texteJours(jours) {
     if (jours.length === 7) return "tous les jours";
     var morceaux = [], i = 0;
@@ -413,6 +431,17 @@ var Marches = (function () {
         ul.appendChild(li);
       });
       corps.appendChild(ul);
+      if (m.lieux.length > 1 && window.Routage && window.Itineraires && Itineraires.tour) {
+        var actionsTour = el("div", "actions");
+        actionsTour.appendChild(Panneau.bouton("Tour des " + m.lieux.length + " lieux à pied", function () {
+          Panneau.message("Calcul du tour…");
+          Itineraires.tour(m.lieux.map(function (l) { return { lon: l.lon, lat: l.lat, nom: l.nom }; }), "Tour · " + m.nom)
+            .then(function (it) { Panneau.message("Tour prêt : " + it.ordre.map(function (o) { return o.nom; }).join(" → "), 5000); })
+            .catch(function (e) { Panneau.message("Tour impossible : " + e.message, 5000); });
+        }, "primaire"));
+        corps.appendChild(actionsTour);
+        corps.appendChild(el("p", "note", "Ordre de visite le plus court, calculé sur l'appareil ; part de votre position si elle est connue."));
+      }
 
       var aVenir = (m.rendez_vous || []).filter(function (r) { return r.date >= aujourdhui; });
       if (aVenir.length) {
@@ -529,7 +558,7 @@ var Marches = (function () {
   });
 
   return {
-    charger: charger, etat: etat, plagesDu: plagesDu, resumeSemaine: resumeSemaine, enSaison: enSaison,
+    charger: charger, etat: etat, affluence: affluence, plagesDu: plagesDu, resumeSemaine: resumeSemaine, enSaison: enSaison,
     visible: visible, definirVisible: definirVisible, appliquerReglages: appliquerReglages,
     ouvrirPanneau: ouvrirPanneau, ouvrirFicheMarche: ouvrirFicheMarche, ouvrirFicheLieu: ouvrirFicheLieu
   };

@@ -37,9 +37,21 @@ télécharger les cartes.
 - **Mes lieux** : adresses, lieux et coordonnées GPS (décimal, DMS, lien geo:) ajoutés par
   appui long, depuis la position ou par saisie ; catégories, notes, import/export
   GeoJSON, GPX, CSV.
+- **Itinéraire à pied sans réseau** : calculé sur l'appareil dans toute la zone de la carte
+  (graphe OpenStreetMap de 3 000 km de voies, 0,55 Mo), au plus court ou au plus agréable,
+  avec les options « éviter les escaliers », « éviter les pavés », « préférer les rues
+  éclairées » et « contourner les places du marché à l'affluence » ; feuille de route en
+  français, suivi pas à pas, **recalcul automatique** quand on s'écarte, **tour des places
+  du marché** dans l'ordre le plus court.
+- **Plan piéton net à fort zoom** : au-delà du zoom 17, le plan vectoriel remplace la carte
+  topographique agrandie — façades, numéros, chemins, escaliers, passages couverts,
+  remparts — avec 2 500 points utiles cliquables : bancs, toilettes, points d'eau,
+  fontaines, distributeurs, parkings, arceaux à vélos, défibrillateurs, boîtes aux lettres,
+  abris, aires de jeux, taxis. « toilettes », « banc », « distributeur »… dans la recherche
+  donnent les plus proches.
 - **Navigation** : position et cap (boussole), carte orientée, guidage à vol d'oiseau,
-  itinéraires voiture/vélo/piéton calculés en ligne (Valhalla, OSRM) puis **enregistrés pour
-  le hors ligne**, suivi pas à pas, enregistrement de traces GPX.
+  itinéraires voiture et vélo calculés en ligne (Valhalla, OSRM) puis **enregistrés pour
+  le hors ligne**, enregistrement de traces GPX.
 
 Tout reste sur l'appareil : aucun compte, aucune télémétrie.
 
@@ -52,8 +64,13 @@ Tout reste sur l'appareil : aucun compte, aucune télémétrie.
 | Relief | 2,4 Mo | altitudes Terrarium (EU-DEM 25 m) zoom 0 → 13 |
 | Adresses | 0,3 Mo | 36 478 adresses, 2 303 rues, 148 localités |
 
+Le bouton **« Télécharger le plan de Soest · 16 Mo »** installe d'un geste le fond de carte
+et les adresses ; le bouton « Hors ligne » affiche en permanence l'état du réseau et de la
+carte (« En ligne · carte prête », « Hors ligne · carte disponible »…).
+
 Les arrêts et lignes de transport (1,6 Mo) et les lieux publics avec leurs photos
-(4,6 Mo) font partie de l'application elle-même, de même que les marchés de Noël (11 Ko).
+(4,6 Mo) font partie de l'application elle-même, de même que les marchés de Noël (11 Ko),
+le graphe d'itinéraire à pied (0,55 Mo) et les détails piétons (0,12 Mo).
 
 ## Marchés de Noël : mise à jour annuelle
 
@@ -96,12 +113,17 @@ python build/adresses.py     # index d'adresses
 python build/transports.py   # arrêts et lignes
 python build/sites.py        # lieux et services publics (+ Wikipédia, photos Commons)
 python build/marches.py      # contours des places des marchés de Noël
+python build/pieton.py       # graphe d'itinéraire à pied + bancs, toilettes, fontaines…
 python build/icones.py && python build/manifeste.py
 ```
 
-Recette « mode avion » automatisée (serveur lancé, précache attendu, serveur coupé,
-rechargement, vérifications) : `node build/recette_hors_ligne.mjs` (Node ≥ 22, Edge ou
-Chrome installé).
+Tests du calcul d'itinéraire sur le vrai graphe (19 vérifications : distances, symétrie,
+options, tour) : `node build/test_routage.mjs`.
+
+Recette « mode avion » automatisée (serveur lancé, précache attendu, plan de Soest
+installé, **serveur coupé**, rechargement, puis 19 vérifications : tuiles de la carte,
+recherche d'adresse et de lieu, itinéraire à pied, marchés de Noël…) :
+`node build/recette_hors_ligne.mjs` (Node ≥ 22, Edge ou Chrome installé).
 
 Les scripts qui écrivent `data/version.json` (tuiles, relief, topo, adresses) se lancent
 l'un après l'autre, jamais en parallèle. Voir [ARCHITECTURE.md](ARCHITECTURE.md) pour les
@@ -111,7 +133,7 @@ choix techniques et les pièges rencontrés.
 
 - Carte topographique : © [Geobasis NRW](https://www.bezreg-koeln.nrw.de/geobasis-nrw),
   Datenlizenz Deutschland – Zero – Version 2.0 (service WMS `wms_nw_dtk`).
-- Fond de carte, adresses, transports : © les contributeurs
+- Fond de carte, adresses, transports, graphe piéton, détails piétons : © les contributeurs
   [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL) ; tuiles
   [Protomaps](https://protomaps.com), extrait [Geofabrik](https://download.geofabrik.de).
 - Descriptifs des lieux : [Wikipédia](https://fr.wikipedia.org) et Wikidata (CC BY-SA 4.0),

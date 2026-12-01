@@ -12,6 +12,8 @@ var Carte = (function () {
     fond: "topo",          // "topo" : carte topographique officielle du Land (paquet topo) ; "osm" : fond vectoriel seul
     transports: true,      // arrêts et lignes de bus et de train (transports.js)
     sites: true,           // musées, églises, parcs, mairies, piscines, hôpitaux… cliquables (sites.js)
+    pieton: true,          // bancs, toilettes, fontaines, distributeurs, escaliers, passages… (pieton.js)
+    pietonAuto: true,      // fond « topo » : au-delà du zoom 17, le plan vectoriel net remplace la carte agrandie
     nomsFrancais: false,   // sinon noms locaux (Köln plutôt que Cologne) ; sans effet autour de Soest
     pois: true,            // commerces et services du fond de carte
     troisD: false,
@@ -25,6 +27,7 @@ var Carte = (function () {
   // strasbourg-eurometropole), les restaurants, cafés, bars… restent ; et les
   // genres que sites.js dessine lui-même avec une fiche (musées, parcs,
   // mairies, bibliothèques…), pour ne pas doubler les pictogrammes.
+  var ZOOM_PLAN_PIETON = 17;   // début du fondu de la carte topographique vers le plan vectoriel
   var GENRES_POI_EXCLUS = ["fast_food", "supermarket", "convenience", "beauty",
                            "park", "garden", "zoo", "stadium", "university", "library", "post_office", "townhall", "attraction", "museum", "theatre",
                            "bus_stop", "station"];   // arrêts et gares : dessinés par transports.js
@@ -76,6 +79,10 @@ var Carte = (function () {
     }
     if (nom === "sites") {
       if (window.Sites) Sites.appliquerReglages();
+      return;
+    }
+    if (nom === "pieton") {
+      if (window.Pieton) Pieton.appliquerReglages();
       return;
     }
     if (nom === "fond") majBoutonFond();
@@ -189,15 +196,30 @@ var Carte = (function () {
       }
     });
 
+    /* Contour net des bâtiments à fort zoom : à pied, on se repère aux façades.
+       Glissé juste au-dessus des aplats de bâtiments, donc sous les étiquettes. */
+    var rangBatiments = -1;
+    couches.forEach(function (c, i) { if (c["source-layer"] === "buildings" && c.type === "fill") rangBatiments = i; });
+    if (rangBatiments !== -1) {
+      couches.splice(rangBatiments + 1, 0, {
+        id: "batiments-contour", type: "line", source: "fond", "source-layer": "buildings", minzoom: 15.5,
+        paint: { "line-color": themeSombre() ? "#6b7280" : "#a8a29e",
+                 "line-width": ["interpolate", ["linear"], ["zoom"], 15.5, 0.4, 19, 1.4] }
+      });
+    }
+
     if (reglages.fond === "topo") {
       /* Carte topographique officielle du Land (paquet « topo », tuiles 512 px)
          posée au-dessus du fond vectoriel : opaque, elle le recouvre dans
          l'emprise ; ailleurs et sous le zoom 10, OpenStreetMap reste visible.
          Nette jusqu'au zoom 17 sur la commune de Soest (niveau 16), 16 ailleurs ;
-         au-delà, la tuile est agrandie. L'utilisateur préfère la garder plutôt
-         que de passer au fond vectoriel (2026-11-01) : elle ne s'estompe qu'aux
-         deux derniers zooms, entre 19 et 20. */
-      var peintureTopo = { "raster-fade-duration": 150, "raster-opacity": ["interpolate", ["linear"], ["zoom"], 19, 1, 20, 0] };
+         au-delà, la tuile n'est plus qu'agrandie. Plan piéton (2026-12-01,
+         réglage `pietonAuto`) : elle s'efface alors entre les zooms 17 et 17,6
+         devant le plan vectoriel, net jusqu'au zoom 20 (chemins, escaliers,
+         passages, bancs…). Réglage coupé, on retrouve le choix du 2026-11-01 :
+         la carte agrandie, qui ne s'estompe qu'entre 19 et 20. */
+      var fondu = reglages.pietonAuto !== false ? [ZOOM_PLAN_PIETON, 1, ZOOM_PLAN_PIETON + 0.6, 0] : [19, 1, 20, 0];
+      var peintureTopo = { "raster-fade-duration": 150, "raster-opacity": ["interpolate", ["linear"], ["zoom"]].concat(fondu) };
       if (themeSombre()) Object.assign(peintureTopo, { "raster-brightness-max": 0.82, "raster-saturation": -0.2, "raster-contrast": 0.05 });
       couches.push({ id: "topo", type: "raster", source: "topo", minzoom: 10, paint: peintureTopo });
     }
@@ -365,6 +387,9 @@ var Carte = (function () {
       function (v) { definirReglage("fond", v); },
       "La carte du Land (DTK10/25/50, Geobasis NRW) s'affiche à partir du zoom 10 et reste nette jusqu'au 1:10 000 ; " +
       "OpenStreetMap prend le relais en dessous et hors de l'emprise. Hors ligne, installez le paquet « Carte topographique »."));
+    corps.appendChild(inter("Plan piéton net à fort zoom", reglages.pietonAuto !== false, function (v) { definirReglage("pietonAuto", v); },
+      "Au-delà du zoom " + ZOOM_PLAN_PIETON + ", la carte topographique n'est plus qu'agrandie : elle laisse place au plan vectoriel, net jusqu'au bout " +
+      "(façades, chemins, escaliers, passages). Désactivé, la carte topographique agrandie reste affichée."));
 
     corps.appendChild(el("h3", "", "Affichage"));
     corps.appendChild(inter("Thème sombre", themeSombre(), function (v) { definirReglage("theme", v ? "sombre" : "clair"); },
@@ -376,6 +401,10 @@ var Carte = (function () {
     if (window.Sites) {
       corps.appendChild(inter("Lieux et services publics", reglages.sites, function (v) { definirReglage("sites", v); },
         "Musées, églises, châteaux, parcs, mairies, bibliothèques, piscines, hôpitaux, pharmacies… cliquables : descriptif, horaires, téléphone, site, photo."));
+    }
+    if (window.Pieton) {
+      corps.appendChild(inter("Détails pour les piétons", reglages.pieton, function (v) { definirReglage("pieton", v); },
+        "Bancs, toilettes, points d'eau, fontaines, distributeurs, parkings, défibrillateurs, escaliers, passages couverts… cliquables à fort zoom."));
     }
     if (window.Marches) {
       corps.appendChild(inter("Marchés de Noël", Marches.visible(), function (v) { Marches.definirVisible(v); },
@@ -457,6 +486,7 @@ var Carte = (function () {
     definirReglage: definirReglage,
     themeSombre: themeSombre,
     fondTopo: function () { return reglages.fond === "topo"; },
+    ZOOM_PLAN_PIETON: ZOOM_PLAN_PIETON,
     surStyle: surStyle,
     allerA: allerA,
     marquer: marquer,

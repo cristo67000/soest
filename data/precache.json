@@ -1,5 +1,5 @@
 {
- "build": "2026-12-01-1252",
+ "build": "2026-12-01-1313",
  "fichiers": [
   "index.html",
   "style.css",
@@ -18,7 +18,9 @@
   "relief.js",
   "courbes-worker.js",
   "itineraires.js",
+  "routage.js",
   "marches.js",
+  "pieton.js",
   "miseajour.js",
   "pwa.js",
   "data/emprise.json",
@@ -27,6 +29,8 @@
   "data/transports.json",
   "data/sites.json",
   "data/marches-noel.json",
+  "data/graphe-pieton.bin",
+  "data/pieton.json",
   "lib/basemaps.js",
   "lib/maplibre-gl.css",
   "lib/maplibre-gl.js",

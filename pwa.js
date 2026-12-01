@@ -75,7 +75,7 @@ var Pwa = (function () {
     }
     texteEtat.textContent = "Téléchargement…";
     texteEtat.className = "etat";
-    suivant(0).then(function () {
+    return suivant(0).then(function () {
       Panneau.message(groupe.nom + " : installé pour le hors ligne");
       rafraichir();
     }).catch(function (e) {
@@ -147,9 +147,32 @@ var Pwa = (function () {
       return Promise.all(groupes.map(function (g) { return etatGroupe(g, v); })).then(function (etats) {
         if (jeton !== jetonRafraichissement) return null;
         attente.remove();
-        groupes.forEach(function (g, i) {
-          corps.appendChild(blocGroupe(g, etats[i]));
-        });
+        var blocs = groupes.map(function (g, i) { return blocGroupe(g, etats[i]); });
+        /* Un seul geste pour l'essentiel : fond de carte + adresses. */
+        var plan = [];
+        groupes.forEach(function (g, i) { if ((g.id === "carte" || g.id === "adresses") && !etats[i].enCours) plan.push(i); });
+        var aFaire = plan.filter(function (i) { return !etats[i].complet || etats[i].perime; });
+        if (plan.length) {
+          var bloc = el("div", "paquet plan-soest");
+          var poids = 0;
+          plan.forEach(function (i) { poids += etats[i].taille; });
+          if (aFaire.length) {
+            bloc.appendChild(Panneau.bouton((aFaire.length < plan.length || aFaire.some(function (i) { return etats[i].perime; }) ? "Mettre à jour" : "Télécharger") +
+              " le plan de Soest · " + mo(poids), function () {
+              (function enchainer(k) {
+                if (k >= aFaire.length) return;
+                var i = aFaire[k];
+                installerGroupe(groupes[i], etats[i], blocs[i]).then(function () { enchainer(k + 1); });
+              })(0);
+            }, "primaire bouton-plan"));
+            bloc.appendChild(el("p", "note", "Fond de carte détaillé et adresses, pour ouvrir la carte et chercher sans réseau. " +
+              "L'itinéraire à pied, les marchés de Noël, les lieux publics et les détails piétons sont déjà dans l'application."));
+          } else {
+            bloc.appendChild(el("p", "etat ok", "Plan de Soest installé (" + mo(poids) + ") : carte, recherche et itinéraire à pied fonctionnent sans réseau."));
+          }
+          corps.appendChild(bloc);
+        }
+        blocs.forEach(function (b) { corps.appendChild(b); });
         return Stockage.estime();
       });
     }).then(function (e) {
@@ -168,10 +191,29 @@ var Pwa = (function () {
     rafraichir();
   }
 
+  /* Indicateur permanent sur le bouton « Hors ligne » : état du réseau et
+     disponibilité de la carte sans lui. */
+  function majIndicateur() {
+    var chip = document.getElementById("chip-horsligne");
+    var enLigne = navigator.onLine !== false;
+    var installee = Stockage.support() ? Stockage.etat("fond").then(function (e) { return e.installe; }).catch(function () { return false; }) : Promise.resolve(false);
+    installee.then(function (ok) {
+      chip.textContent = enLigne ? (ok ? "En ligne · carte prête" : "En ligne · carte à télécharger")
+                                 : (ok ? "Hors ligne · carte disponible" : "Hors ligne · carte absente");
+      chip.className = "chip chip-reseau " + (enLigne ? "en-ligne" : "hors-ligne") + (ok ? " carte-ok" : " carte-absente");
+      chip.setAttribute("aria-label", chip.textContent + ". Gérer les cartes hors ligne.");
+      var annonce = document.getElementById("annonce-reseau");
+      if (annonce && annonce.textContent !== chip.textContent) annonce.textContent = chip.textContent;
+    });
+  }
+
   function initialiser() {
     enregistrerServiceWorker();
     document.getElementById("chip-horsligne").addEventListener("click", ouvrirPanneau);
-    Stockage.surChangement(function () { rafraichir(); });
+    Stockage.surChangement(function () { rafraichir(); majIndicateur(); });
+    window.addEventListener("online", majIndicateur);
+    window.addEventListener("offline", majIndicateur);
+    majIndicateur();
     // Premier lancement : si rien n'est installé, on le signale discrètement.
     if (Stockage.support()) {
       Stockage.etat("fond").then(function (e) {

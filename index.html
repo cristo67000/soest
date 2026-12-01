@@ -72,6 +72,8 @@
   </aside>
 
   <div id="message" class="message" hidden role="status"></div>
+  <!-- état du réseau, pour les lecteurs d'écran (le bouton « Hors ligne » le montre à l'œil) -->
+  <div id="annonce-reseau" class="lecteur-seul" role="status" aria-live="polite"></div>
 
   <!-- nouvelle version prête : rien ne bascule sans un clic (miseajour.js) -->
   <div id="mise-a-jour" role="status" aria-live="polite" hidden>
@@ -100,6 +102,7 @@
   <script src="carte.js"></script>
   <script src="recherche.js"></script>
   <script src="navigation.js"></script>
+  <script src="routage.js"></script>
   <script src="adresses.js"></script>
   <script src="relief.js"></script>
   <script src="transports.js"></script>
@@ -108,6 +111,7 @@
   <script src="lieux.js"></script>
   <script src="itineraires.js"></script>
   <script src="marches.js"></script>
+  <script src="pieton.js"></script>
   <script src="miseajour.js"></script>
   <script src="pwa.js"></script>
 </body>

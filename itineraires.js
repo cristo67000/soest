@@ -1,17 +1,31 @@
 "use strict";
-/* Itinéraires : calcul en ligne (Valhalla public de FOSSGIS, repli OSRM pour la
- * voiture), affichage, suivi guidé pas à pas, et mémorisation sur l'appareil
- * pour les rejouer sans réseau. Les points de départ et d'arrivée viennent de
+/* Itinéraires : à pied, calcul sur l'appareil sans réseau (routage.js, graphe
+ * OpenStreetMap précaché) avec ses options — plus court ou plus agréable, sans
+ * escaliers, sans pavés, rues éclairées, places du marché contournées à
+ * l'affluence ; en voiture et à vélo, calcul en ligne (Valhalla public de
+ * FOSSGIS, repli OSRM pour la voiture). Affichage, suivi guidé pas à pas avec
+ * recalcul quand on s'écarte, et mémorisation sur l'appareil. Les points de départ et d'arrivée viennent de
  * la position, d'un lieu enregistré, d'une adresse, ou d'un clic sur la carte. */
 var Itineraires = (function () {
   var carte = Carte.instance();
   var VALHALLA = "https://valhalla1.openstreetmap.de/route";
   var OSRM = "https://router.project-osrm.org/route/v1/driving/";
-  var MODES = [["auto", "Voiture", "🚗"], ["bicycle", "Vélo", "🚲"], ["pedestrian", "À pied", "🚶"]];
+  var MODES = [["pedestrian", "À pied", "🚶"], ["bicycle", "Vélo", "🚲"], ["auto", "Voiture", "🚗"]];
+  var CLE_OPTIONS = "soest.optionsPieton";
+  var OPTIONS_DEFAUT = { profil: "court", sansEscaliers: false, eviterPaves: false, eviterMarches: true, eclaire: false };
+  var optionsPieton = (function () {
+    try { return Object.assign({}, OPTIONS_DEFAUT, JSON.parse(localStorage.getItem(CLE_OPTIONS) || "{}")); }
+    catch (e) { return Object.assign({}, OPTIONS_DEFAUT); }
+  })();
+  function definirOption(nom, valeur) {
+    optionsPieton[nom] = valeur;
+    try { localStorage.setItem(CLE_OPTIONS, JSON.stringify(optionsPieton)); } catch (e) { /* mode privé */ }
+  }
   var BASE = "soest-itineraires", STORE = "itineraires";
   var baseOuverte = null;
   var depart = null, arrivee = null;      // { lon, lat, nom }
-  var mode = localStorage.getItem("soest.modeItineraire") || "auto";
+  var mode = localStorage.getItem("soest.modeItineraire") || "pedestrian";   // l'application sert d'abord à marcher
+  var dernierRecalcul = 0;
   var courant = null;                     // itinéraire affiché
   var suivi = null;                       // { itineraire, prochaineEtape }
   var choixEnCours = null;                // "depart" | "arrivee" quand on attend un clic carte
@@ -53,9 +67,48 @@ var Itineraires = (function () {
   }
 
   // ---------- calcul ----------
+  /* Options du calcul piéton à cet instant : les places des marchés ne sont
+     des zones à contourner que si l'option est cochée ET qu'un marché est
+     estimé à l'affluence (Marches.affluence). */
+  function optionsCalcul(sansZones) {
+    var o = { profil: optionsPieton.profil, sansEscaliers: optionsPieton.sansEscaliers, eviterPaves: optionsPieton.eviterPaves, eclaire: optionsPieton.eclaire };
+    var aff = !sansZones && optionsPieton.eviterMarches && window.Marches && Marches.affluence ? Marches.affluence() : null;
+    if (aff && aff.zones.length) { o.zones = aff.zones; o.marches = aff.noms; }
+    return o;
+  }
+
+  /* À pied, sur l'appareil. Sans escalier possible → on le dit et on propose
+     le trajet avec escaliers plutôt que rien. */
+  function horsLigne(de, vers) {
+    var o = optionsCalcul();
+    return Routage.itineraire(de, vers, o).catch(function (e) {
+      if (e.code !== "aucun" || !o.sansEscaliers) throw e;
+      return Routage.itineraire(de, vers, Object.assign({}, o, { sansEscaliers: false })).then(function (it) {
+        it.avertissement = "Aucun trajet sans escalier entre ces deux points : celui-ci en comporte " + it.mesures.escaliers + ".";
+        return it;
+      });
+    }).then(function (it) {
+      it.options = { profil: o.profil, sansEscaliers: o.sansEscaliers, eviterPaves: o.eviterPaves, eclaire: o.eclaire };
+      it.marchesEvites = o.marches || null;
+      it.vers = { lon: vers.lon, lat: vers.lat, nom: vers.nom };
+      return it;
+    });
+  }
+
   function calculer() {
     if (!depart || !arrivee) return Promise.reject(new Error("départ et arrivée nécessaires"));
-    if (!navigator.onLine) return Promise.reject(new Error("pas de réseau : seuls les itinéraires enregistrés sont disponibles"));
+    if (mode === "pedestrian" && window.Routage) {
+      return horsLigne(depart, arrivee).catch(function (e) {
+        // hors de la zone du graphe (ou graphe illisible) : le serveur en ligne, s'il y a du réseau
+        if (!navigator.onLine) throw new Error(e.message + (e.code === "hors-zone" ? " (hors de la zone couverte sans réseau)" : ""));
+        return enLigne();
+      });
+    }
+    return enLigne();
+  }
+
+  function enLigne() {
+    if (!navigator.onLine) return Promise.reject(new Error("pas de réseau : seuls les itinéraires à pied et les itinéraires enregistrés sont disponibles"));
     if (controleur) controleur.abort();
     controleur = new AbortController();
     var signal = controleur.signal;
@@ -163,7 +216,7 @@ var Itineraires = (function () {
   function suivre(it) {
     Navigation.cibler(null);
     afficher(it, false);
-    suivi = { itineraire: it, prochaine: 1 };
+    suivi = { itineraire: it, prochaine: 1, index: 0 };
     Panneau.fermer();
     if (Navigation.mode() === "inactif" || Navigation.mode() === "actif") Navigation.definirMode("cap");
     hud.hidden = false;
@@ -178,23 +231,40 @@ var Itineraires = (function () {
   }
   document.getElementById("hud-stop").addEventListener("click", arreterSuivi);
 
-  function projeter(p, it) {
-    // point le plus proche sur la polyligne : index du segment et distance restante
-    var g = it.geometrie, meilleur = 0, dmin = Infinity;
-    for (var i = 0; i < g.length; i++) {
-      var d = Navigation.distance(p.lon, p.lat, g[i][0], g[i][1]);
-      if (d < dmin) { dmin = d; meilleur = i; }
+  /* Point du tracé le plus proche de la position : segment, écart et distance
+     restante. On cherche d'abord autour du dernier segment connu (`depuis`),
+     pour ne pas sauter d'un passage à l'autre quand un tour repasse au même
+     endroit ; à plus de 50 m, on reprend sur tout le tracé. */
+  function projeter(p, it, depuis) {
+    var gm = it.geometrie, kx = 111320 * Math.cos(p.lat * Math.PI / 180), ky = 111320;
+    if (gm.length < 2) return { index: 0, ecart: gm.length ? Navigation.distance(p.lon, p.lat, gm[0][0], gm[0][1]) : 0, restant: 0 };
+    if (!it._cumul) {
+      it._cumul = [0];
+      for (var c = 1; c < gm.length; c++) it._cumul.push(it._cumul[c - 1] + Navigation.distance(gm[c - 1][0], gm[c - 1][1], gm[c][0], gm[c][1]));
     }
-    var restant = 0;
-    for (var k = meilleur + 1; k < g.length; k++) restant += Navigation.distance(g[k - 1][0], g[k - 1][1], g[k][0], g[k][1]);
-    return { index: meilleur, ecart: dmin, restant: restant + dmin };
+    function balayer(i0, i1) {
+      var m = { index: 0, t: 0, ecart: Infinity };
+      for (var i = Math.max(1, i0); i <= Math.min(gm.length - 1, i1); i++) {
+        var ax = (gm[i - 1][0] - p.lon) * kx, ay = (gm[i - 1][1] - p.lat) * ky, dx = (gm[i][0] - gm[i - 1][0]) * kx, dy = (gm[i][1] - gm[i - 1][1]) * ky;
+        var l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+        var d = Math.hypot(ax + t * dx, ay + t * dy);
+        if (d < m.ecart) m = { index: i - 1, t: t, ecart: d };
+      }
+      return m;
+    }
+    var r = depuis === undefined ? null : balayer(depuis - 3, depuis + 60);
+    if (!r || r.ecart > 50) r = balayer(1, gm.length - 1);
+    var total = it._cumul[gm.length - 1];
+    var parcouru = it._cumul[r.index] + r.t * (it._cumul[r.index + 1] - it._cumul[r.index]);
+    return { index: r.index, ecart: r.ecart, restant: total - parcouru + r.ecart };
   }
   function majHud() {
     if (!suivi) return;
     var it = suivi.itineraire, p = Navigation.position();
     hudNom.textContent = (arrivee && arrivee.nom) || it.nomArrivee || "Destination";
     if (!p) { hudDistance.textContent = Navigation.distanceTexte(it.distance); hudDetail.textContent = "en attente de la position"; return; }
-    var proj = projeter(p, it);
+    var proj = projeter(p, it, suivi.index);
+    suivi.index = proj.index;
     // prochaine étape : première manœuvre située après la position projetée
     var prochaine = null, dProchaine = 0;
     for (var i = 1; i < it.etapes.length; i++) {
@@ -206,9 +276,22 @@ var Itineraires = (function () {
         break;
       }
     }
-    if (proj.ecart > 120) {
+    var surAppareil = it.moteur === "hors ligne" && !it.tour && it.vers && window.Routage;
+    if (proj.ecart > (surAppareil ? 45 : 120)) {
+      // à pied et sur l'appareil : on recalcule de soi-même (au plus toutes les 8 s, position fiable seulement)
+      if (surAppareil && Date.now() - dernierRecalcul > 8000 && (p.precision || 0) < 40) {
+        dernierRecalcul = Date.now();
+        horsLigne({ lon: p.lon, lat: p.lat, nom: "Ma position" }, it.vers).then(function (nouveau) {
+          if (!suivi || suivi.itineraire !== it) return;
+          nouveau.nomDepart = "Ma position"; nouveau.nomArrivee = it.nomArrivee;
+          suivi = { itineraire: nouveau, prochaine: 1, index: 0 };
+          afficher(nouveau, false);
+          Panneau.message("Itinéraire recalculé");
+          majHud();
+        }).catch(function () { /* hors réseau piéton : le message ci-dessous reste */ });
+      }
       hudDistance.textContent = Navigation.distanceTexte(proj.ecart);
-      hudDetail.textContent = "hors itinéraire : rejoignez le tracé" + (navigator.onLine ? " (recalcul : bouton Itinéraire)" : "");
+      hudDetail.textContent = "hors itinéraire : " + (surAppareil ? "recalcul…" : "rejoignez le tracé" + (navigator.onLine ? " (recalcul : bouton Itinéraire)" : ""));
       var az = Navigation.azimut(p.lon, p.lat, it.geometrie[proj.index][0], it.geometrie[proj.index][1]);
       var cap = Navigation.capCourant();
       hudFleche.style.transform = "rotate(" + (cap !== null ? az - cap : az - carte.getBearing()) + "deg)";
@@ -320,12 +403,33 @@ var Itineraires = (function () {
     MODES.forEach(function (m) {
       var b = Panneau.bouton(m[2] + " " + m[1], function () {
         mode = m[0]; localStorage.setItem("soest.modeItineraire", mode);
-        Array.prototype.forEach.call(modes.children, function (x) { x.classList.toggle("primaire", x.dataset.mode === mode); });
+        ouvrirPanneau();
       }, m[0] === mode ? "primaire" : "secondaire");
+      b.setAttribute("aria-pressed", m[0] === mode ? "true" : "false");
       b.dataset.mode = m[0];
       modes.appendChild(b);
     });
     corps.appendChild(modes);
+
+    if (mode === "pedestrian" && window.Routage) {
+      var options = el("div", "options-pieton");
+      options.appendChild(Panneau.choix([["court", "Le plus court"], ["agreable", "Le plus agréable"]], optionsPieton.profil,
+        function (v) { definirOption("profil", v); },
+        "« Agréable » préfère les chemins piétons, les zones de rencontre et les parcs aux grands axes."));
+      options.appendChild(Panneau.interrupteur("Éviter les escaliers", optionsPieton.sansEscaliers, function (v) { definirOption("sansEscaliers", v); },
+        "Poussette, fauteuil, valise à roulettes."));
+      options.appendChild(Panneau.interrupteur("Éviter les pavés", optionsPieton.eviterPaves, function (v) { definirOption("eviterPaves", v); },
+        "Contourne autant que possible les rues pavées et les chemins non revêtus."));
+      options.appendChild(Panneau.interrupteur("Préférer les rues éclairées", optionsPieton.eclaire, function (v) { definirOption("eclaire", v); },
+        "Utile dès 16 h 30 en décembre ; d'après l'éclairage connu d'OpenStreetMap."));
+      if (window.Marches) {
+        var aff = Marches.affluence ? Marches.affluence() : { noms: [] };
+        options.appendChild(Panneau.interrupteur("Contourner les places du marché à l'affluence", optionsPieton.eviterMarches, function (v) { definirOption("eviterMarches", v); },
+          "Affluence estimée, non mesurée : marché ouvert du vendredi au dimanche, ou après 16 h en semaine. " +
+          (aff.noms.length ? "En ce moment : " + aff.noms.join(", ") + "." : "En ce moment : pas d'affluence estimée.")));
+      }
+      corps.appendChild(options);
+    }
 
     var actions = el("div", "actions");
     var etat = el("p", "note", "");
@@ -368,7 +472,8 @@ var Itineraires = (function () {
         ul.appendChild(li);
       });
     });
-    corps.appendChild(el("p", "note", "Calcul par les serveurs publics Valhalla (FOSSGIS) ou OSRM, données OpenStreetMap. Réseau nécessaire pour calculer ; pas pour suivre un itinéraire enregistré."));
+    corps.appendChild(el("p", "note", "À pied : calcul sur l'appareil, sans réseau, dans toute la zone de la carte (données OpenStreetMap). " +
+      "Vélo et voiture : serveurs publics Valhalla (FOSSGIS) ou OSRM, réseau nécessaire pour calculer ; pas pour suivre un itinéraire enregistré."));
   }
 
   function libelleMode(m) { for (var i = 0; i < MODES.length; i++) if (MODES[i][0] === m) return MODES[i][1]; return m; }
@@ -376,14 +481,30 @@ var Itineraires = (function () {
   function afficherResultat(corps, it, conteneur) {
     var el = Panneau.element;
     conteneur.textContent = "";
-    conteneur.appendChild(el("p", "", libelleMode(it.mode) + " : " + Navigation.distanceTexte(it.distance) + ", environ " + Navigation.dureeTexte(it.duree) + (it.moteur ? " (" + it.moteur + ")" : "")));
+    conteneur.appendChild(el("p", "resume-itineraire", libelleMode(it.mode) + " : " + Navigation.distanceTexte(it.distance) + ", environ " + Navigation.dureeTexte(it.duree) + (it.moteur ? " (" + it.moteur + ")" : "")));
+    if (it.tour && it.ordre) conteneur.appendChild(el("p", "", "Ordre de visite : " + it.ordre.map(function (o) { return o.nom; }).join(" → ")));
+    if (it.avertissement) conteneur.appendChild(el("p", "note alerte", it.avertissement));
+    if (it.mesures) {
+      var m = it.mesures, details = [];
+      details.push(m.escaliers ? m.escaliers + " escalier" + (m.escaliers > 1 ? "s" : "") : "sans escalier");
+      if (m.paves > 20) details.push(Navigation.distanceTexte(m.paves) + " de pavés");
+      if (m.nonRevetu > 20) details.push(Navigation.distanceTexte(m.nonRevetu) + " non revêtus");
+      if (m.nonEclaire > 20) details.push(Navigation.distanceTexte(m.nonEclaire) + " non éclairés");
+      if (m.vert > 50) details.push(Navigation.distanceTexte(m.vert) + " dans la verdure");
+      conteneur.appendChild(el("p", "note", majuscule(details.join(" · ")) + "."));
+      if (it.marchesEvites) {
+        conteneur.appendChild(el("p", "note", m.zones > 5 ? "Affluence estimée au marché : le trajet traverse encore " + Navigation.distanceTexte(m.zones) + " de places (pas d'autre passage raisonnable)."
+          : "Affluence estimée au marché : les places sont contournées."));
+      }
+    }
     var actions = el("div", "actions");
     actions.appendChild(Panneau.bouton("Suivre cet itinéraire", function () { suivre(it); }, "primaire"));
     if (!it.id) {
       actions.appendChild(Panneau.bouton("Enregistrer pour le hors ligne", function () {
         var copie = { nom: (it.nomDepart || "Départ") + " → " + (it.nomArrivee || "Arrivée"), mode: it.mode, distance: it.distance, duree: it.duree,
                       geometrie: it.geometrie, etapes: it.etapes.map(function (e) { return { instruction: e.instruction, distance: e.distance, duree: e.duree, lon: e.lon, lat: e.lat, rue: e.rue }; }),
-                      depart: depart, arrivee: arrivee, date: Date.now(), moteur: it.moteur };
+                      depart: depart, arrivee: arrivee, date: Date.now(), moteur: it.moteur,
+                      mesures: it.mesures, vers: it.vers, tour: it.tour, ordre: it.ordre };
         magasin("readwrite").then(function (m) { return attendre(m.add(copie)); }).then(function (id) { it.id = id; Panneau.message("Itinéraire enregistré"); ouvrirPanneau(); });
       }));
     }
@@ -418,9 +539,32 @@ var Itineraires = (function () {
     }
   }
 
+  function majuscule(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+
+  /* Tour à pied passant par plusieurs points (places d'un marché), dans
+     l'ordre le plus court ; part de la position si elle est connue. */
+  function tour(points, titre) {
+    if (!window.Routage) return Promise.reject(new Error("calcul piéton indisponible"));
+    var p = Navigation.position();
+    var de = p ? { lon: p.lon, lat: p.lat, nom: "Ma position" } : null;
+    return Routage.tour(de, points, optionsCalcul(true)).then(function (it) {
+      var dernier = it.ordre[it.ordre.length - 1];
+      mode = "pedestrian";
+      depart = de || it.ordre[0];
+      arrivee = dernier;
+      it.nomDepart = depart.nom;
+      it.nomArrivee = titre || dernier.nom;
+      it.options = optionsCalcul(true);
+      afficher(it, true);
+      ouvrirPanneau();
+      return it;
+    });
+  }
+
   var chip = document.getElementById("chip-itineraire");
   chip.hidden = false;
   chip.addEventListener("click", ouvrirPanneau);
 
-  return { ouvrirPanneau: ouvrirPanneau, vers: vers, suivre: suivre, afficher: afficher, effacer: effacer, calculer: calculer, courant: function () { return courant; } };
+  return { ouvrirPanneau: ouvrirPanneau, vers: vers, suivre: suivre, afficher: afficher, effacer: effacer, calculer: calculer, tour: tour,
+           courant: function () { return courant; }, options: function () { return optionsPieton; } };
 })();

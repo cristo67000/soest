@@ -2,8 +2,11 @@
 //
 // Lance le serveur de développement, ouvre l'application dans un navigateur
 // sans interface (Edge ou Chrome, protocole DevTools), attend que le service
-// worker ait fini son précache, COUPE LE SERVEUR, recharge la page et vérifie
-// que l'application et ses données répondent encore.
+// worker ait fini son précache, télécharge le « plan de Soest » (fond de carte
+// et adresses) comme le ferait le bouton du panneau Hors ligne, COUPE LE
+// SERVEUR, recharge la page et vérifie les critères du mode avion : la carte
+// détaillée se lit, on cherche un lieu, on obtient un itinéraire à pied, les
+// marchés de Noël donnent leur état.
 //
 // Usage : node build/recette_hors_ligne.mjs        (Node ≥ 22, aucun paquet à installer)
 // Code de sortie 0 si tout passe, 1 sinon.
@@ -51,9 +54,30 @@ function portOuvert(port) {
 
 /* Vérifications rejouées dans la page une fois le serveur coupé : chacune
    renvoie une valeur lisible, `true` valant succès. */
+const GARE = "{ lon: 8.1049, lat: 51.5779, nom: 'Bahnhof' }", MARKT = "{ lon: 8.106113, lat: 51.572546, nom: 'Marktplatz' }";
 const VERIFICATIONS = {
   "page servie par le service worker": "!!navigator.serviceWorker.controller",
-  "modules chargés": "['Carte', 'Recherche', 'Navigation', 'Sites', 'Itineraires', 'Marches'].filter((n) => typeof window[n] === 'undefined').join(', ') || true",
+  "modules chargés": "['Carte', 'Recherche', 'Navigation', 'Routage', 'Sites', 'Itineraires', 'Marches', 'Pieton'].filter((n) => typeof window[n] === 'undefined').join(', ') || true",
+  "plan de Soest installé (fond, contexte, adresses)": "Promise.all(['fond', 'contexte', 'adresses'].map((c) => Stockage.etat(c))).then((l) => l.every((e) => e.installe))",
+  "carte détaillée : tuile du centre de Soest lue au zoom 15": "Carte.archive('fond').getZxy(15, 17122, 10886).then((r) => !!r && r.data.byteLength > 2000)",
+  "carte : tuile d'ensemble (Europe) lue": "Carte.archive('contexte').getZxy(5, 17, 10).then((r) => !!r && r.data.byteLength > 500)",
+  "recherche d'une adresse : « Markt 1 »": "Recherche.chercher('Markt 1 Soest', 5).then((r) => r.some((x) => /Markt/.test(x.libelle) && Math.abs(x.lat - 51.5725) < 0.01))",
+  "recherche d'un lieu public : « Patrokli »": "Recherche.chercher('Patrokli', 5).then((r) => r.some((x) => x.type === 'site'))",
+  "recherche d'un service : « toilettes »": "Recherche.chercher('toilettes', 5).then((r) => r.length >= 2 && r[0].type === 'toilettes')",
+  "itinéraire à pied gare → Markt": `Routage.itineraire(${GARE}, ${MARKT}, { profil: 'court' }).then((it) => it.distance > 600 && it.distance < 1000 && it.etapes.length > 3 && it.moteur === 'hors ligne')`,
+  "itinéraire par le panneau (départ position, « Calculer »)": `(async () => {
+      Navigation.simulerPosition(8.1049, 51.5779, 8);
+      Itineraires.vers(${MARKT});
+      await new Promise((r) => setTimeout(r, 400));
+      [...document.querySelectorAll('#fiche-corps button')].find((b) => b.textContent.startsWith('Calculer')).click();
+      await new Promise((r) => setTimeout(r, 1200));
+      const it = Itineraires.courant();
+      return !!it && it.moteur === 'hors ligne' && it.distance > 600 && /À pied/.test(document.querySelector('.resume-itineraire').textContent);
+    })()`,
+  "itinéraire sans escaliers et sans pavés": `Routage.itineraire(${GARE}, ${MARKT}, { profil: 'agreable', sansEscaliers: true, eviterPaves: true }).then((it) => it.mesures.escaliers === 0)`,
+  "tour des places du marché": "Marches.charger().then((d) => Routage.tour(null, d.marches[0].lieux.map((l) => ({ lon: l.lon, lat: l.lat, nom: l.nom })), {})).then((it) => it.ordre.length === 4 && it.distance > 300 && it.distance < 1500)",
+  "détails piétons lus": "Pieton.charger().then((d) => d.liste.length > 500)",
+  "indicateur : carte disponible": "/carte (disponible|prête)/.test(document.getElementById('chip-horsligne').textContent) || document.getElementById('chip-horsligne').textContent",
   "marchés de Noël : données lues": "Marches.charger().then((d) => d.marches.length >= 1 && d.marches.every((m) => m.source && m.verifie && m.lieux.length > 0))",
   "marchés de Noël : état calculé": "Marches.charger().then((d) => ['ouvert', 'bientot', 'ferme', 'avant', 'termine'].includes(Marches.etat(d.marches[0]).code))",
   "marchés de Noël : trouvés par la recherche": "Recherche.chercher('weihnachtsmarkt', 5).then((r) => r.some((x) => x.type === 'marché'))",
@@ -122,6 +146,12 @@ async function main() {
       return n >= ${attendus.fichiers.length} ? n : 0;
     })()`), 120000, "précache du service worker");
     console.log(`   ${enCache} entrées en cache, service worker actif.`);
+    const poids = await onglet.evaluer(`(async () => {
+      let total = 0;
+      for (const cle of ['fond', 'contexte', 'adresses']) { await Stockage.installer(cle, () => {}); total += (await Stockage.etat(cle)).octets; }
+      return total;
+    })()`);
+    console.log(`   Plan de Soest installé dans le stockage privé du navigateur : ${(poids / 1e6).toFixed(1)} Mo.`);
 
     console.log("2. Serveur coupé, rechargement…");
     serveur.kill();

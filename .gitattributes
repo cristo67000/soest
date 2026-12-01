@@ -8,3 +8,4 @@ data/relief/* binary
 data/adresses/* binary
 assets/** binary
 data/topo/* binary
+data/graphe-pieton.bin binary
