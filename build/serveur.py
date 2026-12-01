@@ -7,7 +7,9 @@ Usage : python build/serveur.py [port]
 """
 import os
 import re
+import socket
 import sys
+import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -76,6 +78,15 @@ def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8017
     handler = partial(RangeHandler, directory=RACINE)
     print(f"Serveur sur http://localhost:{port} (racine : {RACINE})")
+    # « localhost » se résout en ::1 dans certains navigateurs (volet Navigateur
+    # de l'app de bureau) : on écoute en IPv4 et, si possible, en IPv6.
+    try:
+        class ServeurV6(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+        v6 = ServeurV6(("::1", port), handler)
+        threading.Thread(target=v6.serve_forever, daemon=True).start()
+    except OSError as e:
+        print("  (pas d'écoute IPv6 :", e, ")")
     ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever()
 
 

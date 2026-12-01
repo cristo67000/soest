@@ -1,0 +1,256 @@
+{
+ "saison": 2026,
+ "titre": "Marchés de Noël 2026",
+ "verifie": "2026-12-01",
+ "fuseau": "Europe/Berlin",
+ "contours": "Contours des places : © les contributeurs OpenStreetMap (ODbL), calculés par build/marches.py",
+ "marches": [
+  {
+   "id": "soest",
+   "nom": "Soester Weihnachtsmarkt",
+   "traduction": "Marché de Noël de Soest",
+   "commune": "Soest",
+   "debut": "2026-11-23",
+   "fin": "2026-12-22",
+   "horaires": {
+    "lun": [["11:00", "20:00"]],
+    "mar": [["11:00", "20:00"]],
+    "mer": [["11:00", "20:00"]],
+    "jeu": [["11:00", "20:00"]],
+    "ven": [["11:00", "21:00"]],
+    "sam": [["11:00", "21:00"]],
+    "dim": [["11:00", "20:00"]]
+   },
+   "exceptions": {},
+   "restauration": "Stands de restauration : jusqu'à 22 h (mention assortie d'un astérisque non explicité sur la page officielle).",
+   "entree": "Entrée libre",
+   "description": "Une centaine de stands répartis sur quatre places de la vieille ville, entre les églises de grès vert et les maisons à colombages : artisanat, décorations de Noël, démonstrations et spécialités. Chaque soir, à la fermeture, le sonneur (Turmbläser) joue depuis les fenêtres de l'hôtel de ville historique.",
+   "notes": [
+    "Chaque samedi de l'Avent, de 11 h 30 à 17 h : montée à la tour de St. Petri, départ toutes les 45 minutes côté nord du Petrikirchhof.",
+    "L'emplacement de chaque stand figure sur le plan officiel (PDF) : il n'est pas repris ici."
+   ],
+   "rendez_vous": [
+    {
+     "date": "2026-12-03",
+     "heure": "17:30",
+     "titre": "Chants de Noël en public (Weihnachtssingen)",
+     "lieu": "Petrikirchhof, côté sud"
+    },
+    {
+     "date": "2026-12-06",
+     "heure": "13:00",
+     "fin": "18:00",
+     "titre": "Dimanche d'ouverture des commerces (verkaufsoffener Sonntag)"
+    },
+    {
+     "date": "2026-12-22",
+     "heure": "20:00",
+     "titre": "Dernier soir : le Turmbläser joue du haut de la tour de St. Petri"
+    }
+   ],
+   "organisateur": "Wirtschaft und Marketing Soest GmbH",
+   "source": "https://www.so-ist-soest.de/de/veranstaltungen/winter/weihnachtsmarkt.php",
+   "sources_complementaires": [
+    "https://www.so-ist-soest.de/de/veranstaltungen/winter/weihnachtsmarkt/programm.php",
+    "https://www.so-ist-soest.de/de/veranstaltungen/winter/weihnachtsmarkt/lageplan.php"
+   ],
+   "verifie": "2026-12-01",
+   "lieux": [
+    {
+     "id": "markt",
+     "nom": "Marktplatz",
+     "traduction": "place du Marché",
+     "description": "La grande place bordée de maisons à colombages, sous un ciel d'étoiles lumineuses.",
+     "osm": {
+      "lignes": [
+       396074971,
+       996206826,
+       996213030,
+       857286889
+      ],
+      "mode": "enveloppe"
+     },
+     "lon": 8.106113,
+     "lat": 51.572546,
+     "polygones": [[
+       [8.105431, 51.572064], [8.105401, 51.572064], [8.105387, 51.572079], [8.105437, 51.572182], [8.105466, 51.57219], [8.105793, 51.572423], [8.105606, 51.572528], [8.105609, 51.57255], [8.105652, 51.572549], [8.106027, 51.572768], [8.106032, 51.572791], [8.106058, 51.572804], [8.106087, 51.572802], [8.106227, 51.572884], [8.106231, 51.572903], [8.106272, 51.572925], [8.106363, 51.572908], [8.106502, 51.572766], [8.106563, 51.572763], [8.106665, 51.572837], [8.106709, 51.572832], [8.106722, 51.572802], [8.106706, 51.572774], [8.106747, 51.572706], [8.106765, 51.572639], [8.106718, 51.572603], [8.105431, 51.572064]]
+     ]
+    },
+    {
+     "id": "petrikirchhof",
+     "nom": "Petrikirchhof",
+     "traduction": "parvis de l'église St. Petri",
+     "description": "Autour de l'église St. Petri, au pied de sa tour et devant l'hôtel de ville historique (Rathaus).",
+     "osm": {
+      "surfaces": [
+       46337800,
+       941420821
+      ]
+     },
+     "lon": 8.107087,
+     "lat": 51.571775,
+     "polygones": [[
+       [8.107195, 51.572056], [8.107464, 51.571752], [8.107553, 51.571622], [8.107436, 51.571623], [8.107409, 51.57166], [8.107363, 51.571673], [8.10713, 51.571639], [8.107139, 51.571616], [8.106978, 51.571592], [8.106961, 51.571638], [8.106866, 51.571624], [8.106884, 51.571576], [8.106658, 51.57155], [8.106678, 51.571585], [8.106755, 51.571616], [8.106694, 51.571791], [8.107059, 51.571964], [8.107039, 51.571981], [8.107195, 51.572056]],
+      [[8.107155, 51.571046], [8.106933, 51.57127], [8.106823, 51.571332], [8.106811, 51.571381], [8.10726, 51.571445], [8.107268, 51.57142], [8.107317, 51.571424], [8.107421, 51.571441], [8.107467, 51.571463], [8.107519, 51.571474], [8.107593, 51.57146], [8.107612, 51.571322], [8.107604, 51.571146], [8.107486, 51.571126], [8.107155, 51.571046]]
+     ]
+    },
+    {
+     "id": "domplatz",
+     "nom": "Domplatz",
+     "traduction": "place de la Collégiale",
+     "description": "Au pied de la tour romane de St. Patrokli.",
+     "osm": {
+      "surfaces": [
+       187043183
+      ]
+     },
+     "lon": 8.10818,
+     "lat": 51.57187,
+     "polygones": [[
+       [8.108573, 51.571912], [8.10763, 51.571712], [8.10761, 51.571751], [8.108341, 51.571937], [8.108526, 51.572064], [8.108573, 51.571912]]
+     ]
+    },
+    {
+     "id": "vreithof",
+     "nom": "Vreithof",
+     "traduction": "place du Vreithof",
+     "description": "Les stands serpentent le long des rangées de maisons à colombages illuminées.",
+     "osm": {
+      "surfaces": [
+       186939855
+      ]
+     },
+     "lon": 8.108368,
+     "lat": 51.572337,
+     "polygones": [[
+       [8.107904, 51.572375], [8.108543, 51.572636], [8.108674, 51.572135], [8.108471, 51.572058], [8.107904, 51.572375]]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "bad-sassendorf",
+   "nom": "Weihnachtsmarkt Bad Sassendorf",
+   "traduction": "Marché de Noël de Bad Sassendorf",
+   "commune": "Bad Sassendorf",
+   "debut": "2026-11-12",
+   "fin": "2026-12-20",
+   "horaires": {
+    "jeu": [["14:00", "19:00"]],
+    "ven": [["14:00", "19:00"]],
+    "sam": [["11:00", "19:00"]],
+    "dim": [["11:00", "19:00"]]
+   },
+   "exceptions": {
+    "2026-11-15": [["13:00", "18:00"]],
+    "2026-11-22": []
+   },
+   "restauration": "Stands de restauration : jusqu'à 20 h.",
+   "entree": "Entrée libre",
+   "description": "Près de 70 chalets du jeudi au dimanche, de la zone piétonne et de la Sälzerplatz jusque dans le Kurpark et au Gradierwerk : artisanat, bijoux, liqueurs et douceurs maison, illuminations dans le parc. Fermé du lundi au mercredi.",
+   "notes": [
+    "Volkstrauertag (15 novembre) : la page officielle donne 13 h – 19 h dans son en-tête et 13 h – 18 h dans son texte ; l'horaire le plus court est retenu ici.",
+    "Totensonntag (22 novembre) : fermé.",
+    "Stationnement indiqué par l'organisateur : Kulturscheune / Westfälische Salzwelten (Am Haullenbach 1) et Kurpark / thermes (Gartenstraße 33)."
+   ],
+   "rendez_vous": [],
+   "organisateur": "Heimat- und Kulturverein Bad Sassendorf e.V.",
+   "source": "https://www.badsassendorf.de/de/neusta-events/weihnachtsmarkt-bad-sassendorf",
+   "sources_complementaires": [],
+   "verifie": "2026-12-01",
+   "lieux": [
+    {
+     "id": "saelzerplatz",
+     "nom": "Sälzerplatz",
+     "traduction": "place des Sauniers",
+     "description": "Le cœur du marché, au centre du bourg.",
+     "osm": {
+      "surfaces": [
+       86745582
+      ]
+     },
+     "lon": 8.16784,
+     "lat": 51.586928,
+     "polygones": [[
+       [8.16767, 51.587165], [8.167831, 51.587138], [8.168313, 51.587117], [8.168246, 51.587014], [8.168244, 51.586955], [8.168159, 51.586926], [8.167892, 51.586895], [8.167772, 51.586847], [8.167728, 51.586799], [8.167689, 51.586638], [8.167614, 51.586523], [8.167545, 51.586542], [8.167455, 51.58655], [8.167609, 51.586848], [8.16767, 51.587165]]
+     ]
+    },
+    {
+     "id": "kaiserstrasse",
+     "nom": "Fußgängerzone Kaiserstraße",
+     "traduction": "zone piétonne",
+     "description": "Les chalets s'alignent dans la rue piétonne.",
+     "osm": {
+      "lignes": [
+       217192587,
+       72823998,
+       69230246
+      ],
+      "mode": "tampon",
+      "tampon": 6
+     },
+     "lon": 8.169206,
+     "lat": 51.586164,
+     "polygones": [[
+       [8.168377, 51.586974], [8.168248, 51.587004], [8.168304, 51.587106], [8.168371, 51.587091], [8.168343, 51.58704], [8.168376, 51.58709], [8.168466, 51.587067], [8.168594, 51.587003], [8.168875, 51.586674], [8.169177, 51.586349], [8.16939, 51.586026], [8.169497, 51.585836], [8.169514, 51.585755], [8.169485, 51.585481], [8.169399, 51.585484], [8.169484, 51.585474], [8.169439, 51.585264], [8.169267, 51.585277], [8.169312, 51.585491], [8.169339, 51.585752], [8.169327, 51.585811], [8.169228, 51.585988], [8.169021, 51.586301], [8.168725, 51.586621], [8.168457, 51.586933], [8.168377, 51.586974]]
+     ]
+    },
+    {
+     "id": "gradierwerk",
+     "nom": "Kurpark – Gradierwerk",
+     "traduction": "parc thermal, bâtiment de graduation",
+     "description": "Le marché se prolonge dans le parc thermal jusqu'au Gradierwerk ; son tracé dans le parc n'est pas relevé, seul ce repère est indiqué.",
+     "osm": {
+      "surfaces": [
+       72059210
+      ],
+      "point_seul": true
+     },
+     "lon": 8.168319,
+     "lat": 51.590852,
+     "polygones": []
+    }
+   ]
+  },
+  {
+   "id": "hundeweihnachtsmarkt",
+   "nom": "Hundeweihnachtsmarkt",
+   "traduction": "Marché de Noël canin",
+   "commune": "Bad Sassendorf",
+   "debut": "2026-12-12",
+   "fin": "2026-12-13",
+   "horaires": {},
+   "exceptions": {
+    "2026-12-12": [["12:00", "18:00"]],
+    "2026-12-13": [["11:00", "18:00"]]
+   },
+   "restauration": "",
+   "entree": "2,50 € ; gratuit pour les membres de la famille jusqu'à 15 ans et pour les chiens",
+   "description": "Quatrième édition, en intérieur : exposants autour du chien (accessoires, alimentation, soins), conférences, café. À deux pas du marché de Noël du centre.",
+   "notes": [],
+   "rendez_vous": [],
+   "organisateur": "Tagungs- und Kongresszentrum Bad Sassendorf",
+   "source": "https://www.badsassendorf.de/de/neusta-events/hundeweihnachtsmarkt-im-tagungszentrum",
+   "sources_complementaires": [],
+   "verifie": "2026-12-01",
+   "lieux": [
+    {
+     "id": "tagungszentrum",
+     "nom": "Tagungs- und Kongresszentrum",
+     "traduction": "centre de congrès",
+     "description": "Eichendorffstraße 2, Bad Sassendorf.",
+     "osm": {
+      "surfaces": [
+       69229879
+      ]
+     },
+     "lon": 8.170461,
+     "lat": 51.584487,
+     "polygones": [[
+       [8.170596, 51.584228], [8.170567, 51.58424], [8.170454, 51.584224], [8.170089, 51.584362], [8.170144, 51.584418], [8.170103, 51.584433], [8.170085, 51.584481], [8.170285, 51.584677], [8.1703, 51.584671], [8.170348, 51.584721], [8.170287, 51.584744], [8.170347, 51.584804], [8.170424, 51.584816], [8.170566, 51.584761], [8.170519, 51.584712], [8.170653, 51.584668], [8.170696, 51.584553], [8.170769, 51.584565], [8.170822, 51.584544], [8.170844, 51.584484], [8.170757, 51.584417], [8.170785, 51.584406], [8.170799, 51.58438], [8.17083, 51.584369], [8.170747, 51.584286], [8.170712, 51.584299], [8.170665, 51.584297], [8.170596, 51.584228]]
+     ]
+    }
+   ]
+  }
+ ]
+}

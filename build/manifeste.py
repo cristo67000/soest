@@ -19,8 +19,9 @@ RACINE = pathlib.Path(__file__).resolve().parent.parent
 DOSSIERS = ["lib", "assets/glyphs", "assets/sprites", "icons", "img/sites"]
 RACINE_FICHIERS = ["index.html", "style.css", "manifest.webmanifest",
                    "panneau.js", "stockage.js", "telechargeur.js", "carte.js", "recherche.js", "transports.js", "horaires.js", "sites.js",
-                   "lieux.js", "adresses.js", "navigation.js", "relief.js", "courbes-worker.js", "itineraires.js", "miseajour.js", "pwa.js"]
-DATA = ["data/emprise.json", "data/version.json", "data/communes.json", "data/transports.json", "data/sites.json"]
+                   "lieux.js", "adresses.js", "navigation.js", "relief.js", "courbes-worker.js", "itineraires.js", "marches.js", "miseajour.js", "pwa.js"]
+DATA = ["data/emprise.json", "data/version.json", "data/communes.json", "data/transports.json", "data/sites.json",
+        "data/marches-noel.json"]
 
 
 def lister():

@@ -23,6 +23,7 @@ et le calcul d'itinéraires (Valhalla/OSRM publics).
 | — | `data/transports.json` : 662 arrêts (7 gares/haltes, 655 arrêts de bus), 226 relations de lignes (16 train, 210 bus) avec tracés | 1,6 Mo, précaché | `build/transports.py` (pyosmium, deux passes) |
 | — | `data/communes.json` : 148 localités (`place=*`) | 10 Ko, précaché | `build/adresses.py` |
 | — | `data/sites.json` : 370 lieux et services publics (OSM) dont 86 avec descriptif Wikipédia/Wikidata et 75 avec photo Commons (`img/sites/*.webp`, 640 px) | 4,6 Mo, précachés | `build/sites.py` |
+| — | `data/marches-noel.json` : marchés de Noël de la saison (3 marchés, 8 lieux), dates, horaires, sources, contours | 11 Ko, précaché | à la main + `build/marches.py` (contours) |
 
 L'emprise (`build/emprise.py` → `build/emprise.geojson`, `data/emprise.json`) est le carré
 géographique de 20 km de côté centré sur 51,5711 N / 8,1056 E (400 km²) : pas de limite
@@ -76,7 +77,7 @@ réglages persistants, protocole, emprise, bouton « Topo / OSM ») → `recherc
 (coordonnées GPS en décimal/DMS/geo:, agrégation des fournisseurs par score) →
 `navigation.js` (position, cap boussole, suivi/orientation, guidage à vol d'oiseau, traces
 GPX) → `adresses.js` → `relief.js` (+ `courbes-worker.js`) → `transports.js` → `lieux.js` →
-`itineraires.js` → `pwa.js` (service worker, panneau Hors ligne).
+`itineraires.js` → `marches.js` (marchés de Noël) → `pwa.js` (service worker, panneau Hors ligne).
 
 Chaque module pose ses sources et couches via `Carte.surStyle(fn)` : `fn` est rejouée à
 chaque reconstruction du style (thème, langue, fond), donc idempotente.
@@ -133,6 +134,32 @@ exceptions datées périmées ignorées) avec les jours fériés de NRW (Fronlei
 Allerheiligen…) ; hors du sous-ensemble reconnu, on affiche le texte brut plutôt qu'un
 état faux.
 
+### Marchés de Noël (`marches.js`, phase 3 du 2026-12-01)
+
+`data/marches-noel.json` est la seule source : `saison`, `fuseau`, puis par marché `debut`,
+`fin`, `horaires` par jour de semaine (`lun` … `dim`, plages `["11:00", "20:00"]`),
+`exceptions` datées qui l'emportent sur la semaine type, `rendez_vous`, `source`,
+`organisateur`, `verifie`, et des `lieux` (`nom` allemand, `traduction`, `lon`, `lat`,
+`polygones` : un anneau par partie de la place). `build/marches.py` ne remplit que la
+géométrie, d'après le bloc `osm` de chaque lieu : union de chemins fermés, rue élargie
+(`tampon`), ou — pour le Markt, qui n'a pas de polygone dans OSM — enveloppe des rues qui
+le traversent, bâtiments retirés puis ouverture morphologique de 1,5 m.
+
+`Marches.etat(marche, date)` rend `{ code, libelle, detail }` (`ouvert`, `bientot` à moins
+de 30 minutes de la fermeture, `ferme`, `avant`, `termine`). L'heure est convertie dans le
+fuseau du fichier par `Intl.DateTimeFormat` (hors ligne, sans dépendre du réglage du
+téléphone) ; l'arithmétique de dates se fait sur des dates ISO à midi UTC pour ignorer les
+changements d'heure. Une source GeoJSON, quatre couches insérées avant `reperes-modules` :
+voile clair, liseré blanc, contour de la couleur de l'état, pastille au sapin avec le nom de
+la place à partir du zoom 15,5. Rafraîchissement toutes les 30 secondes (pastilles des fiches
+ouvertes, bouton, et carte seulement si un état a changé).
+
+« En saison » = de quinze jours avant le premier `debut` au dernier `fin` : le bouton 🎄
+apparaît, la couche est visible d'office et un message l'annonce une fois. Le choix de
+l'utilisateur (`soest.marches`) est mémorisé avec la saison : il ne masque pas la suivante.
+Fournisseur de recherche « marchés » (priorité 16, score 5 en saison) : « noël »,
+« weihnachtsmarkt », nom d'un marché ou d'une place.
+
 ### Adresses (`adresses.js`)
 Paquet binaire gzippé (`SOADR1`, en-tête JSON + 4 tableaux alignés : numéro u16, suffixe u16,
 lon/lat i32 en millionièmes), décompressé en mémoire au premier usage (paquet installé
@@ -146,7 +173,7 @@ Ombrage (`hillshade`), terrain 3D, courbes calculées sur l'appareil (worker mar
 carte topographique, qui porte déjà ses propres courbes.
 
 ### Mise à jour de l'application (`miseajour.js`, `sw.js`)
-Service worker à cache unique versionné par `build` (`data/precache.json`, 806 fichiers) ;
+Service worker à cache unique versionné par `build` (`data/precache.json`, 886 fichiers) ;
 la nouvelle version attend un clic sur le bandeau (`skipWaiting` sur message), revérification
 au retour à l'écran, au plus toutes les 15 minutes. Les paquets (`data/fond|contexte|topo|
 relief|adresses/`) ne passent jamais par le service worker.
@@ -210,6 +237,17 @@ Propres à Soest :
   `en-cours.json` (sha256 visé) est écrit avant le premier octet : un morceau n'est réutilisé
   que si le marqueur, ou le manifeste complet, porte le même sha256 ; sinon le dossier est vidé.
   Vérifié en remplaçant le paquet Adresses par du bruit sous un faux sha256.
+- **Vert sur carte topographique = zone piétonne** (2026-12-01) : la DTK dessine déjà les
+  rues piétonnes et les parcs en vert ; un aplat vert « ouvert » s'y confondait. Les places
+  des marchés portent un voile blanc, l'état se lit sur le contour et la pastille.
+- **`localhost` et IPv6** (2026-12-01) : le volet Navigateur résout `localhost` en `::1` ;
+  `build/serveur.py` n'écoutait qu'en `127.0.0.1` et la page ne recevait rien (l'ancien
+  service worker servait alors, sans rien dire, l'application du mois précédent). Le serveur
+  écoute désormais sur les deux. Dans ce volet, les requêtes émises par un service worker
+  n'aboutissent pas : la recette hors ligne passe par `build/recette_hors_ligne.mjs`
+  (navigateur sans interface, serveur réellement coupé), pas par le volet.
+- Une place OSM peut être faite de plusieurs surfaces qui ne se touchent que par un coin
+  (Petrikirchhof nord et sud) : `polygones` est une liste d'anneaux, pas un contour unique.
 - Les `historic=memorial` d'OSM sont aux trois quarts des **Stolpersteine** (plaques
   nominatives au sol) : les écarter (`memorial=stolperstein|grave|plaque`), sinon la couche
   « monuments » n'est qu'une liste de noms de personnes.

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "soest",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["build/serveur.py", "8162"],
+      "port": 8162
+    }
+  ]
+}

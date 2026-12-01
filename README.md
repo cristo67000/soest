@@ -26,6 +26,12 @@ télécharger les cartes.
   (quand OpenStreetMap les connaît), le téléphone, le site web, un descriptif tiré de
   Wikipédia (86 lieux) et une photo Wikimedia Commons créditée (75 lieux). Les
   lieux se cherchent par nom ou par catégorie (« piscine », « pharmacie »).
+- **Marchés de Noël 2026** (bouton 🎄, affiché d'office pendant la saison) : le Soester
+  Weihnachtsmarkt sur ses quatre places (Marktplatz, Petrikirchhof, Domplatz, Vreithof),
+  celui de Bad Sassendorf et son marché de Noël canin. Places dessinées sur la carte,
+  pastille « Ouvert / Ferme dans 20 min / Fermé » calculée sur l'appareil à l'heure
+  allemande, horaires par jour, rendez-vous, source officielle et date de vérification.
+  Disponible sans réseau comme le reste de l'application.
 - **Adresses hors ligne** : 36 478 adresses OpenStreetMap, numéros de maison sur la carte,
   adresse la plus proche d'un point ; recherche en ligne de secours (Photon).
 - **Mes lieux** : adresses, lieux et coordonnées GPS (décimal, DMS, lien geo:) ajoutés par
@@ -47,7 +53,26 @@ Tout reste sur l'appareil : aucun compte, aucune télémétrie.
 | Adresses | 0,3 Mo | 36 478 adresses, 2 303 rues, 148 localités |
 
 Les arrêts et lignes de transport (1,6 Mo) et les lieux publics avec leurs photos
-(4,6 Mo) font partie de l'application elle-même.
+(4,6 Mo) font partie de l'application elle-même, de même que les marchés de Noël (11 Ko).
+
+## Marchés de Noël : mise à jour annuelle
+
+Tout tient dans [data/marches-noel.json](data/marches-noel.json), à modifier à la main :
+
+1. Changer `saison`, `titre` et `verifie` en tête de fichier.
+2. Pour chaque marché : `debut`, `fin` (AAAA-MM-JJ), `horaires` par jour (`lun` … `dim`,
+   liste de plages `["11:00", "20:00"]` ; un jour absent est un jour fermé), `exceptions`
+   datées (`"2026-11-22": []` pour un jour fermé), `rendez_vous`, `source` (URL de
+   l'organisateur) et `verifie` (date du relevé). **Rien ne s'ajoute sans source.**
+3. Si les places ont changé, adapter le bloc `osm` des lieux (identifiants des chemins
+   OpenStreetMap), puis `python build/marches.py` recalcule `polygones`, `lon` et `lat`.
+4. `python build/manifeste.py`, puis `node build/recette_hors_ligne.mjs`.
+
+L'application met la couche en avant quinze jours avant le premier marché et la retire
+après le dernier soir ; les heures sont interprétées dans le fuseau `Europe/Berlin`.
+Relevé du 1er décembre 2026 — non repris, parce qu'ils sont hors de la carte (±10 km) et
+que leurs dates ne viennent que de portails d'événements, sans horaires officiels : Werl
+(annoncé du 4 au 13 décembre) et Lippstadt (annoncé du 25 novembre au 23 décembre).
 
 ## Développement
 
@@ -70,8 +95,13 @@ python build/topo.py         # carte topographique officielle (WMS Geobasis NRW)
 python build/adresses.py     # index d'adresses
 python build/transports.py   # arrêts et lignes
 python build/sites.py        # lieux et services publics (+ Wikipédia, photos Commons)
+python build/marches.py      # contours des places des marchés de Noël
 python build/icones.py && python build/manifeste.py
 ```
+
+Recette « mode avion » automatisée (serveur lancé, précache attendu, serveur coupé,
+rechargement, vérifications) : `node build/recette_hors_ligne.mjs` (Node ≥ 22, Edge ou
+Chrome installé).
 
 Les scripts qui écrivent `data/version.json` (tuiles, relief, topo, adresses) se lancent
 l'un après l'autre, jamais en parallèle. Voir [ARCHITECTURE.md](ARCHITECTURE.md) pour les
@@ -87,6 +117,10 @@ choix techniques et les pièges rencontrés.
 - Descriptifs des lieux : [Wikipédia](https://fr.wikipedia.org) et Wikidata (CC BY-SA 4.0),
   article lié depuis chaque fiche ; photos : Wikimedia Commons, licence et auteur indiqués
   sous chaque image (seules les images sous licence libre sont embarquées).
+- Marchés de Noël : dates et horaires relevés sur les sites des organisateurs
+  ([so-ist-soest.de](https://www.so-ist-soest.de/de/veranstaltungen/winter/weihnachtsmarkt.php),
+  Wirtschaft und Marketing Soest GmbH ; [badsassendorf.de](https://www.badsassendorf.de/de/neusta-events/weihnachtsmarkt-bad-sassendorf)),
+  textes rédigés pour l'application ; contours des places © les contributeurs OpenStreetMap.
 - Relief : Terrain Tiles (Mapzen/AWS), EU-DEM © Union européenne, Copernicus.
 - Itinéraires : serveurs publics [Valhalla](https://valhalla.openstreetmap.de) (FOSSGIS) et
   [OSRM](https://project-osrm.org). Recherche en ligne : [Photon](https://photon.komoot.io).

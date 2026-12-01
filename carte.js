@@ -377,6 +377,10 @@ var Carte = (function () {
       corps.appendChild(inter("Lieux et services publics", reglages.sites, function (v) { definirReglage("sites", v); },
         "Musées, églises, châteaux, parcs, mairies, bibliothèques, piscines, hôpitaux, pharmacies… cliquables : descriptif, horaires, téléphone, site, photo."));
     }
+    if (window.Marches) {
+      corps.appendChild(inter("Marchés de Noël", Marches.visible(), function (v) { Marches.definirVisible(v); },
+        "Places des marchés colorées selon qu'ils sont ouverts ou fermés ; affichées d'office pendant la saison."));
+    }
     if (window.Transports) {
       corps.appendChild(inter("Arrêts et lignes de transport", reglages.transports, function (v) { definirReglage("transports", v); },
         "Gare, haltes, arrêts de bus et tracés des lignes (OpenStreetMap), avec les lignes desservant chaque arrêt."));

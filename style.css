@@ -479,3 +479,20 @@ ul.horaires-resume { margin: 4px 0 10px; padding-left: 18px; font-size: 14px; li
 .description-site { margin: 8px 0; font-size: 14px; line-height: 1.5; }
 ul.contacts { list-style: none; margin: 8px 0; padding: 0; font-size: 14px; line-height: 1.7; }
 ul.contacts a, .description-site a, #fiche-corps .note a { color: var(--accent); }
+
+/* ---- marchés de Noël (marches.js) ---- */
+/* Contrastes AA : texte blanc sur ces trois fonds ≥ 4,8:1. */
+.badge-marche { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #fff; }
+.badge-marche.ouvert { background: #15803d; }
+.badge-marche.bientot { background: #b45309; }
+.badge-marche.ferme { background: #4b5563; }
+.marche-aujourdhui { font-weight: 600; }
+.chip.chip-marches { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 14px; white-space: nowrap; font-size: 15px; border-width: 2px; border-color: #b91c1c; }
+body.sombre .chip.chip-marches { border-color: #f87171; }
+.chip-marches .chip-etat { padding: 2px 9px; border-radius: 999px; font-size: 12.5px; color: #fff; background: #4b5563; }
+.chip-marches.ouvert .chip-etat { background: #15803d; }
+.chip-marches.bientot .chip-etat { background: #b45309; }
+.chip-marches .chip-etat:empty { display: none; }
+.bloc-marche .etiquettes { margin-top: 8px; }
+.liste-marches li { min-height: 52px; padding: 8px 6px; border-radius: 8px; }
+.liste-marches li:focus-visible, .chip:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

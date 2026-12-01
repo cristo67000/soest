@@ -1,0 +1,151 @@
+// Recette « mode avion » automatisée.
+//
+// Lance le serveur de développement, ouvre l'application dans un navigateur
+// sans interface (Edge ou Chrome, protocole DevTools), attend que le service
+// worker ait fini son précache, COUPE LE SERVEUR, recharge la page et vérifie
+// que l'application et ses données répondent encore.
+//
+// Usage : node build/recette_hors_ligne.mjs        (Node ≥ 22, aucun paquet à installer)
+// Code de sortie 0 si tout passe, 1 sinon.
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const RACINE = dirname(dirname(fileURLToPath(import.meta.url)));
+const PORT = 8163, PORT_DEVTOOLS = 9333;
+const NAVIGATEURS = [
+  process.env.NAVIGATEUR,
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "/usr/bin/chromium", "/usr/bin/google-chrome",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+].filter(Boolean);
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* Pas de fetch() ici : ses connexions gardées ouvertes font planter Node quand
+   le serveur d'en face est tué (assertion interne d'undici sous Windows). */
+function lireJson(url) {
+  return new Promise((ok, ko) => {
+    http.get(url, { agent: false }, (r) => {
+      let corps = "";
+      r.setEncoding("utf8");
+      r.on("data", (d) => { corps += d; });
+      r.on("end", () => { try { ok(JSON.parse(corps)); } catch (e) { ko(e); } });
+    }).on("error", ko);
+  });
+}
+function portOuvert(port) {
+  return new Promise((ok) => {
+    const s = net.connect({ port, host: "127.0.0.1" });
+    s.setTimeout(1500, () => { s.destroy(); ok(false); });
+    s.on("connect", () => { s.destroy(); ok(true); });
+    s.on("error", () => ok(false));
+  });
+}
+
+/* Vérifications rejouées dans la page une fois le serveur coupé : chacune
+   renvoie une valeur lisible, `true` valant succès. */
+const VERIFICATIONS = {
+  "page servie par le service worker": "!!navigator.serviceWorker.controller",
+  "modules chargés": "['Carte', 'Recherche', 'Navigation', 'Sites', 'Itineraires', 'Marches'].filter((n) => typeof window[n] === 'undefined').join(', ') || true",
+  "marchés de Noël : données lues": "Marches.charger().then((d) => d.marches.length >= 1 && d.marches.every((m) => m.source && m.verifie && m.lieux.length > 0))",
+  "marchés de Noël : état calculé": "Marches.charger().then((d) => ['ouvert', 'bientot', 'ferme', 'avant', 'termine'].includes(Marches.etat(d.marches[0]).code))",
+  "marchés de Noël : trouvés par la recherche": "Recherche.chercher('weihnachtsmarkt', 5).then((r) => r.some((x) => x.type === 'marché'))",
+  "lieux publics lus": "Sites.charger().then((d) => d.sites.length > 100)",
+  "transports lus": "fetch('data/transports.json').then((r) => r.ok)",
+};
+
+async function attendre(condition, delai, libelle) {
+  const fin = Date.now() + delai;
+  for (;;) {
+    try { const v = await condition(); if (v) return v; } catch { /* pas encore prêt */ }
+    if (Date.now() > fin) throw new Error("délai dépassé : " + libelle);
+    await pause(400);
+  }
+}
+
+class Onglet {
+  constructor(url) { this.ws = new WebSocket(url); this.id = 0; this.attentes = new Map(); }
+  ouvrir() {
+    this.ws.addEventListener("message", (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.id && this.attentes.has(m.id)) { this.attentes.get(m.id)(m); this.attentes.delete(m.id); }
+    });
+    return new Promise((ok, ko) => { this.ws.addEventListener("open", ok); this.ws.addEventListener("error", ko); });
+  }
+  commande(method, params = {}) {
+    const id = ++this.id;
+    return new Promise((ok, ko) => {
+      this.attentes.set(id, (m) => (m.error ? ko(new Error(method + " : " + m.error.message)) : ok(m.result)));
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async evaluer(expression) {
+    const r = await this.commande("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  }
+}
+
+async function main() {
+  const navigateur = NAVIGATEURS.find((c) => existsSync(c));
+  if (!navigateur) throw new Error("aucun navigateur trouvé (variable NAVIGATEUR pour en indiquer un)");
+  const attendus = JSON.parse(readFileSync(join(RACINE, "data", "precache.json"), "utf8"));
+  const profil = mkdtempSync(join(tmpdir(), "soest-recette-"));
+  const serveur = spawn("python", [join(RACINE, "build", "serveur.py"), String(PORT)], { stdio: "ignore" });
+  const chrome = spawn(navigateur, ["--headless=new", "--remote-debugging-port=" + PORT_DEVTOOLS, "--user-data-dir=" + profil,
+    "--no-first-run", "--disable-gpu", "--window-size=360,800", "about:blank"], { stdio: "ignore" });
+  let echecs = 0, onglet = null;
+  try {
+    const cible = await attendre(async () => {
+      const liste = await lireJson(`http://127.0.0.1:${PORT_DEVTOOLS}/json`);
+      return liste.find((c) => c.type === "page");
+    }, 15000, "navigateur");
+    onglet = new Onglet(cible.webSocketDebuggerUrl);
+    await onglet.ouvrir();
+    await onglet.commande("Page.enable");
+    await attendre(() => portOuvert(PORT), 10000, "serveur");
+
+    console.log(`1. En ligne : chargement et précache (${attendus.fichiers.length} fichiers, build ${attendus.build})…`);
+    await onglet.commande("Page.navigate", { url: `http://localhost:${PORT}/` });
+    const enCache = await attendre(() => onglet.evaluer(`(async () => {
+      if (!navigator.serviceWorker.controller) return 0;
+      const cle = (await caches.keys()).find((k) => k === 'soest-app-${attendus.build}');
+      if (!cle) return 0;
+      const n = (await (await caches.open(cle)).keys()).length;
+      return n >= ${attendus.fichiers.length} ? n : 0;
+    })()`), 120000, "précache du service worker");
+    console.log(`   ${enCache} entrées en cache, service worker actif.`);
+
+    console.log("2. Serveur coupé, rechargement…");
+    serveur.kill();
+    await attendre(async () => !(await portOuvert(PORT)), 10000, "arrêt du serveur");
+    await onglet.commande("Page.reload");
+    await attendre(() => onglet.evaluer("document.readyState === 'complete' && typeof Panneau !== 'undefined'"), 20000, "rechargement hors ligne");
+    await pause(1500);
+
+    for (const [nom, expression] of Object.entries(VERIFICATIONS)) {
+      let resultat;
+      try { resultat = await onglet.evaluer(`Promise.resolve(${expression})`); } catch (e) { resultat = "erreur : " + e.message.split("\n")[0]; }
+      const ok = resultat === true;
+      if (!ok) echecs++;
+      console.log(`   ${ok ? "OK    " : "ÉCHEC "} ${nom}${ok ? "" : " → " + resultat}`);
+    }
+  } finally {
+    serveur.kill();
+    try { await onglet?.commande("Browser.close"); } catch { /* déjà fermé */ }
+    chrome.kill();
+    await pause(800);
+    try { rmSync(profil, { recursive: true, force: true }); } catch { /* profil encore verrouillé : laissé au nettoyage du système */ }
+  }
+  console.log(echecs ? `\n${echecs} vérification(s) en échec.` : "\nTout passe : l'application répond sans réseau.");
+  process.exit(echecs ? 1 : 0);
+}
+
+main().catch((e) => { console.error("Recette interrompue :", e.message); process.exit(1); });
