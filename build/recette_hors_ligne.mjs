@@ -15,7 +15,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RACINE = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -53,12 +53,15 @@ function portOuvert(port) {
 }
 
 /* Vérifications rejouées dans la page une fois le serveur coupé : chacune
-   renvoie une valeur lisible, `true` valant succès. */
+   renvoie une valeur lisible, `true` valant succès. Exportées : la recette de
+   la reprise des paquets (recette_reprise.mjs) les rejoue après son passage
+   de l'ancien dossier OPFS au nouveau. */
 const GARE = "{ lon: 8.1049, lat: 51.5779, nom: 'Bahnhof' }", MARKT = "{ lon: 8.106113, lat: 51.572546, nom: 'Marktplatz' }";
-const VERIFICATIONS = {
+export const VERIFICATIONS = {
   "page servie par le service worker": "!!navigator.serviceWorker.controller",
   "modules chargés": "['Carte', 'Recherche', 'Navigation', 'Routage', 'Sites', 'Itineraires', 'Marches', 'Pieton', 'Interface'].filter((n) => typeof window[n] === 'undefined').join(', ') || true",
   "plan de Soest installé (fond, contexte, adresses)": "Promise.all(['fond', 'contexte', 'adresses'].map((c) => Stockage.etat(c))).then((l) => l.every((e) => e.installe))",
+  "paquets rangés dans le dossier OPFS de Soest, aucun dossier commun à l'origine": "navigator.storage.getDirectory().then(async (r) => { const noms = []; for await (const n of r.keys()) noms.push(n); return noms.join(', ') === 'paquets-soest' || noms.join(', '); })",
   "carte détaillée : tuile du centre de Soest lue au zoom 15": "Carte.archive('fond').getZxy(15, 17122, 10886).then((r) => !!r && r.data.byteLength > 2000)",
   "carte : tuile d'ensemble (Europe) lue": "Carte.archive('contexte').getZxy(5, 17, 10).then((r) => !!r && r.data.byteLength > 500)",
   "recherche d'une adresse : « Markt 1 »": "Recherche.chercher('Markt 1 Soest', 5).then((r) => r.some((x) => /Markt/.test(x.libelle) && Math.abs(x.lat - 51.5725) < 0.01))",
@@ -77,7 +80,8 @@ const VERIFICATIONS = {
   "itinéraire sans escaliers et sans pavés": `Routage.itineraire(${GARE}, ${MARKT}, { profil: 'agreable', sansEscaliers: true, eviterPaves: true }).then((it) => it.mesures.escaliers === 0)`,
   "tour des places du marché": "Marches.charger().then((d) => Routage.tour(null, d.marches[0].lieux.map((l) => ({ lon: l.lon, lat: l.lat, nom: l.nom })), {})).then((it) => it.ordre.length === 4 && it.distance > 300 && it.distance < 1500)",
   "détails piétons lus": "Pieton.charger().then((d) => d.liste.length > 500)",
-  "barre inférieure : six commandes d'au moins 48 px": "(() => { const b = [...document.querySelectorAll('#barre-bas .bouton-barre')].filter((e) => e.offsetParent); return b.length === 6 && b.every((e) => { const r = e.getBoundingClientRect(); return r.width >= 48 && r.height >= 48 && r.bottom <= innerHeight; }) || b.length; })()",
+  /* Le bouton des marchés de Noël n'est dans la barre qu'en saison (marches.js, enSaison) : cinq commandes le reste de l'année. */
+  "barre inférieure : cinq commandes d'au moins 48 px, six en saison des marchés de Noël": "(() => { const b = [...document.querySelectorAll('#barre-bas .bouton-barre')].filter((e) => e.offsetParent); return b.length === (document.getElementById('chip-marches').hidden ? 5 : 6) && b.every((e) => { const r = e.getBoundingClientRect(); return r.width >= 48 && r.height >= 48 && r.bottom <= innerHeight; }) || b.length; })()",
   "autour de moi : restaurants classés par distance à pied": `(async () => {
       Navigation.simulerPosition(8.1066, 51.5722, 8);
       Interface.ouvrirAutour('restaurants');
@@ -212,4 +216,7 @@ async function main() {
   process.exit(echecs ? 1 : 0);
 }
 
-main().catch((e) => { console.error("Recette interrompue :", e.message); process.exit(1); });
+// Lancé pour lui-même, pas importé par recette_reprise.mjs.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => { console.error("Recette interrompue :", e.message); process.exit(1); });
+}

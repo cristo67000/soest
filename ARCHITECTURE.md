@@ -65,6 +65,14 @@ répartit la plage sur les morceaux et lit :
   manifeste écrit en dernier, marqueur `en-cours.json` pendant le téléchargement) et lus par `File.slice()` ;
 - **sinon** : requêtes HTTP `Range` sur les morceaux publiés (GitHub Pages les sert).
 
+Les paquets installés sont rangés dans le dossier OPFS **`paquets-soest`**, propre à
+l'application (`DOSSIER_OPFS` dans `stockage.js`, seul endroit où le nom est écrit : le
+worker le reçoit dans chaque message). L'OPFS, lui, est commun à toutes les applications
+publiées sous `cristo67000.github.io` — voir § 5, « Une origine, plusieurs applications ».
+Au lancement, `Stockage.reprise()` ramène dans ce dossier les paquets qu'une version
+d'avant le 2026-12-27 avait installés dans le dossier commun `paquets/` ; toute lecture de
+manifeste, toute installation et toute suppression l'attendent.
+
 Le Cache Storage est évité pour les gros fichiers (il ne sert pas une plage sans recharger
 l'entrée entière — piège de Strasbourg). `Stockage.sourcePmtiles(cle)` fournit à pmtiles.js
 un objet `{ getKey, getBytes }` ; `carte.js` enregistre le protocole
@@ -359,6 +367,20 @@ Le volet Navigateur ne rend rien tant qu'il est masqué (MapLibre dessine dans
 `requestAnimationFrame`) : afficher le volet (`show_pane preview`) avant d'interroger
 `queryRenderedFeatures` ou de capturer, sinon on conclut à tort à une carte vide.
 
+Deux recettes automatisées, sans rien à installer (Node ≥ 22, Edge ou Chrome sans interface) :
+- `node build/recette_hors_ligne.mjs` — le mode avion : précache, installation du plan,
+  **serveur coupé**, puis carte, recherche, itinéraire, marchés, 3D ;
+- `node build/recette_reprise.mjs` — le passage du dossier OPFS commun au dossier propre :
+  un serveur intégré sert l'**ancien code** (lu dans git au commit `cab7256`), les paquets
+  s'installent dans `paquets/`, puis le serveur bascule sur le dossier de travail. Huit
+  scénarios : installation neuve ; reprise par déplacement, mise à jour par le bandeau,
+  serveur coupé et toute la liste du mode avion ; reprise par copie (`move()` neutralisé
+  dans le worker) ; paquet d'une autre application (ni lu, ni déplacé, ni écrasé) et paquet
+  périmé ; reprise interrompue à mi-chemin ; installation interrompue du temps de l'ancien
+  dossier ; deux onglets en même temps ; `telechargeur.js` d'avant resté en cache. Chaque
+  scénario compare le sha256 de chaque morceau relu par `Stockage.lire` à celui du fichier
+  publié, et vérifie qu'aucune requête n'est partie vers le serveur.
+
 ## 5. Enseignements techniques
 
 Hérités de Rhin supérieur (toujours valables) :
@@ -403,6 +425,46 @@ Propres à Soest :
   `en-cours.json` (sha256 visé) est écrit avant le premier octet : un morceau n'est réutilisé
   que si le marqueur, ou le manifeste complet, porte le même sha256 ; sinon le dossier est vidé.
   Vérifié en remplaçant le paquet Adresses par du bruit sous un faux sha256.
+- **Une origine, plusieurs applications : l'OPFS est commun** (2026-12-27). Sur GitHub
+  Pages, `cristo67000.github.io/soest/`, `/rhin-superieur/`, `/fameck/`… forment **une seule
+  origine** : un seul OPFS, un seul `localStorage`, les mêmes bases IndexedDB et les mêmes
+  caches pour toutes (seuls les service workers sont cloisonnés par chemin). Le socle
+  rangeait les paquets dans `paquets/<clé>`, avec les mêmes clés partout (`fond`,
+  `contexte`, `relief`, `adresses`…) : chaque application prenait les paquets de l'autre
+  pour les siens (« installé, autre version » sans avoir rien installé), les **lisait** —
+  la carte d'une ville servie par les tuiles d'une autre — et les **écrasait** en
+  installant les siens. Constaté en publiant Fameck. Chaque application a désormais son
+  dossier (`paquets-soest`). Règle : tout ce qui se stocke par origine porte le nom de
+  l'application — c'était déjà le cas de `localStorage` (`soest.…`), d'IndexedDB
+  (`soest-…`) et des caches (`soest-app-…`). Reste commun, par nature : « Espace utilisé »
+  (`navigator.storage.estimate`) compte toute l'origine, et l'effacement des données du
+  site dans le navigateur emporte toutes les applications.
+- **Reprise des paquets de l'ancien dossier commun** (2026-12-27). Rien dans
+  `paquets/<clé>` ne dit quelle application l'a écrit — sauf la somme de contrôle. Un
+  paquet dont le manifeste (ou, installation interrompue, le marqueur `en-cours.json`)
+  porte un sha256 **publié par Soest** — celui de `data/version.json`, ou un ancien listé
+  dans `SHA256_ANCIENS` — est le nôtre : le worker le déplace (`move()`, immédiat ; à défaut
+  copie par blocs de 8 Mo). Tout autre paquet est celui d'une autre application : laissé
+  intact, jamais lu, il apparaît ici « non installé ». Ordre rejouable après interruption,
+  le même qu'à l'installation : marqueur → morceaux → manifeste en dernier → suppression
+  de l'ancien ; le dossier commun est effacé quand il ne contient plus aucun paquet.
+  Un verrou (Web Locks) empêche deux onglets de se voler les fichiers. Le worker accuse
+  réception sous cinq secondes, sans quoi `stockage.js` n'attend pas : un `telechargeur.js`
+  d'avant, resté dans le cache du service worker, ignorerait le message et la carte
+  resterait bloquée ; les paquets restent alors où ils sont, un message le dit, et la
+  reprise est retentée au lancement suivant. Limites assumées : `contexte` est publié à
+  l'identique par Soest et Rhin supérieur (même sha256) — la première des deux lancée
+  l'emporte, l'autre affiche « Installation incomplète » et le retélécharge (6 Mo) ; un
+  paquet écrasé par une autre application avant le correctif est perdu et se réinstalle.
+- **Port déjà pris, aucune erreur** (2026-12-27) : sous Windows, deux `http.server` Python
+  peuvent écouter le même port (`allow_reuse_address`). `recette_hors_ligne.mjs` (port 8163)
+  parlait ainsi au serveur de développement d'une autre application et expirait sur
+  « précache du service worker », sans autre indice. `netstat -ano | findstr :8163` avant
+  de chercher ailleurs ; `recette_reprise.mjs` embarque son serveur Node, qui refuse un
+  port occupé.
+- **Une vérification datée finit par mentir** (2026-12-27) : « barre inférieure : six
+  commandes » échouait depuis le 23 décembre, le bouton des marchés de Noël n'étant dans
+  la barre qu'en saison. La recette attend maintenant cinq commandes hors saison, six en saison.
 - **Vert sur carte topographique = zone piétonne** (2026-12-01) : la DTK dessine déjà les
   rues piétonnes et les parcs en vert ; un aplat vert « ouvert » s'y confondait. Les places
   des marchés portent un voile blanc, l'état se lit sur le contour et la pastille.

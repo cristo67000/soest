@@ -46,9 +46,28 @@ var Stockage = (function () {
   }
 
   // ---------- OPFS ----------
+  /* Dossier propre à cette application : sur GitHub Pages, toutes les applications
+     du même compte partagent une seule origine (cristo67000.github.io), donc un
+     seul OPFS. Avec le dossier « paquets » commun des débuts, les paquets « fond »,
+     « relief », « adresses »… de Rhin supérieur ou de Fameck passaient pour ceux de
+     Soest, et chaque installation écrasait celle de l'autre. Le nom n'est écrit
+     qu'ici : telechargeur.js le reçoit dans ses messages. */
+  var DOSSIER_OPFS = "paquets-soest";
+  /* Le dossier commun d'avant le 2026-12-27. On n'y lit plus aucune tuile ; on y
+     regarde seulement, au lancement, s'il reste des paquets installés par cette
+     application, pour les reprendre (voir « reprise » plus bas). */
+  var ANCIEN_DOSSIER_OPFS = "paquets";
+  /* Sommes de contrôle que cette application a publiées autrefois et ne publie
+     plus (historique de data/version.json) : un paquet qui en porte une est à
+     nous, simplement périmé. Liste figée — rien de plus récent n'a pu être
+     installé dans l'ancien dossier. */
+  var SHA256_ANCIENS = {
+    topo: ["2f94cbe58ebed1106effc4c04077c3527128e4faf2db581b197b4b644df7d9a2"]   // carte topographique du 2026-11-01, avant le zoom 17 sur la commune
+  };
+
   function dossierPaquets(creer) {
     return navigator.storage.getDirectory().then(function (racine) {
-      return racine.getDirectoryHandle("paquets", { create: !!creer });
+      return racine.getDirectoryHandle(DOSSIER_OPFS, { create: !!creer });
     });
   }
 
@@ -71,7 +90,8 @@ var Stockage = (function () {
      Son absence signifie « pas installé » ou « installation interrompue ». */
   function manifeste(cle) {
     if (manifestes[cle] !== undefined) return Promise.resolve(manifestes[cle]);
-    return lireTexte(cle, "manifeste.json").then(function (t) {
+    // pas de lecture avant la fin de la reprise : le paquet est peut-être en route
+    return reprise().then(function () { return lireTexte(cle, "manifeste.json"); }).then(function (t) {
       var m = null;
       try { m = t ? JSON.parse(t) : null; } catch (e) { m = null; }
       manifestes[cle] = m;
@@ -94,6 +114,116 @@ var Stockage = (function () {
   function oublier(cle) {
     delete instantanes[cle];
     delete manifestes[cle];
+  }
+
+  // ---------- reprise des paquets de l'ancien dossier commun ----------
+  /* Un appareil qui a installé des paquets avant le passage au dossier propre
+     les a dans « paquets/<clé> », dossier que d'autres applications de la même
+     origine ont pu remplir ou écraser depuis. Rien n'y dit qui a écrit quoi,
+     sauf la somme de contrôle : si le manifeste de « paquets/<clé> » (ou, pour
+     une installation interrompue, son marqueur « en-cours.json ») porte un
+     sha256 que cette application a publié, les octets sont les nôtres et le
+     worker les déplace dans notre dossier. Tout autre paquet est celui d'une
+     autre application : on n'y touche pas et on ne le lit pas — il apparaît
+     ici « non installé ».
+     Rejouée à chaque lancement tant que l'ancien dossier existe (une reprise
+     interrompue se termine la fois suivante) ; sans ancien dossier, elle ne
+     coûte qu'un appel. Ne rejette jamais : { repris: [clés], echecs: [{ cle, message }] }. */
+  var reprisePromesse = null;
+
+  function reprise() {
+    if (!reprisePromesse) {
+      reprisePromesse = reprendre().catch(function (e) {
+        console.warn("reprise des paquets :", e && e.message);
+        return { repris: [], echecs: [] };
+      });
+    }
+    return reprisePromesse;
+  }
+
+  function lireJsonDans(dossier, nom) {
+    return dossier.getFileHandle(nom)
+      .then(function (fh) { return fh.getFile(); })
+      .then(function (f) { return f.text(); })
+      .then(function (t) { return JSON.parse(t); })
+      .catch(function () { return null; });
+  }
+
+  /* cle -> sha256 qui désignent un paquet de cette application. */
+  function sha256Admis(v) {
+    var admis = {};
+    Object.keys(v.paquets).forEach(function (cle) {
+      var liste = (SHA256_ANCIENS[cle] || []).slice();
+      if (v.paquets[cle].sha256) liste.push(v.paquets[cle].sha256);
+      if (liste.length) admis[cle] = liste;
+    });
+    return admis;
+  }
+
+  function reprendre() {
+    var rien = { repris: [], echecs: [] };
+    if (!support()) return Promise.resolve(rien);
+    return navigator.storage.getDirectory().then(function (racine) {
+      return racine.getDirectoryHandle(ANCIEN_DOSSIER_OPFS).then(function (ancien) {
+        return version().then(function (v) {
+          var admis = sha256Admis(v);
+          return Promise.all(Object.keys(admis).map(function (cle) {
+            return ancien.getDirectoryHandle(cle).then(function (d) {
+              return Promise.all([lireJsonDans(d, "manifeste.json"), lireJsonDans(d, "en-cours.json")]);
+            }).then(function (r) {
+              var sha = r[0] ? r[0].sha256 : (r[1] ? r[1].sha256 : null);
+              return sha && admis[cle].indexOf(sha) >= 0 ? cle : null;
+            }, function () { return null; });
+          })).then(function (cles) {
+            cles = cles.filter(Boolean);
+            // rien à nous là-dedans : inutile de lancer un worker
+            return cles.length ? confierLaReprise(cles, admis, v) : rien;
+          });
+        });
+      }, function () { return rien; });   // pas d'ancien dossier : le cas courant
+    });
+  }
+
+  /* Le déplacement se fait dans telechargeur.js : seul un worker peut écrire
+     dans l'OPFS de façon commune à tous les navigateurs. Il revérifie lui-même
+     chaque somme de contrôle avant de toucher à quoi que ce soit. */
+  function confierLaReprise(cles, admis, v) {
+    return new Promise(function (resolve) {
+      var w = null, garde = null, fini = false;
+      function fin(resultat) {
+        if (fini) return;
+        fini = true;
+        clearTimeout(garde);
+        if (w) w.terminate();
+        resolve(resultat);
+      }
+      function echec(message) {
+        fin({ repris: [], echecs: cles.map(function (c) { return { cle: c, message: message }; }) });
+      }
+      try { w = new Worker("telechargeur.js"); } catch (e) { echec(e.message); return; }
+      /* Un telechargeur.js d'avant ce changement (copie restée dans le cache du
+         service worker, hors ligne) ignore ce message et ne répondrait jamais :
+         la carte attendrait indéfiniment. Sans accusé de réception sous cinq
+         secondes, on laisse les paquets où ils sont ; la reprise sera retentée
+         au prochain lancement. Une fois l'accusé reçu, on attend le temps qu'il
+         faut (copie de plusieurs centaines de Mo sur les navigateurs sans move()). */
+      garde = setTimeout(function () { echec("pas de réponse du worker"); }, 5000);
+      w.onmessage = function (ev) {
+        var m = ev.data;
+        if (m.type === "reprise-recue") clearTimeout(garde);
+        else if (m.type === "reprise") fin({ repris: m.repris, echecs: m.echecs });
+        else if (m.type === "erreur") echec(m.message);
+      };
+      w.onerror = function (ev) { echec(ev.message || "erreur du worker"); };
+      w.postMessage({
+        type: "reprendre",
+        dossier: DOSSIER_OPFS,
+        ancien: ANCIEN_DOSSIER_OPFS,
+        cles: cles,
+        sha256: admis,
+        versionTexte: JSON.stringify(v)
+      });
+    });
   }
 
   // ---------- état d'un paquet ----------
@@ -201,7 +331,7 @@ var Stockage = (function () {
   function installer(cle, onProgress) {
     if (!support()) return Promise.reject(new Error("navigateur sans stockage de fichiers (OPFS)"));
     if (ouvriers[cle]) return Promise.reject(new Error("téléchargement déjà en cours"));
-    return version().then(function (v) {
+    return reprise().then(function () { return version(); }).then(function (v) {
       var p = v.paquets[cle];
       if (!p) throw new Error("paquet inconnu : " + cle);
       oublier(cle);
@@ -219,6 +349,7 @@ var Stockage = (function () {
           function fin() { w.terminate(); delete ouvriers[cle]; oublier(cle); prevenir(cle); }
           w.postMessage({
             type: "installer",
+            dossier: DOSSIER_OPFS,
             cle: cle,
             morceaux: p.morceaux.map(function (chemin, i) {
               var derniere = i === p.morceaux.length - 1;
@@ -250,7 +381,7 @@ var Stockage = (function () {
   function supprimer(cle) {
     if (!support()) return Promise.resolve();
     oublier(cle);
-    return dossierPaquets(false).then(function (d) {
+    return reprise().then(function () { return dossierPaquets(false); }).then(function (d) {
       return d.removeEntry(cle, { recursive: true });
     }).catch(function () {}).then(function () { prevenir(cle); });
   }
@@ -262,6 +393,7 @@ var Stockage = (function () {
     version: version,
     etat: etat,
     estime: estime,
+    reprise: reprise,
     lire: lire,
     sourcePmtiles: sourcePmtiles,
     installer: installer,
