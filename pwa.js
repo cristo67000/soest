@@ -216,13 +216,22 @@ var Pwa = (function () {
     window.addEventListener("online", majIndicateur);
     window.addEventListener("offline", majIndicateur);
     majIndicateur();
-    // Premier lancement : si rien n'est installé, on le signale discrètement.
     if (Stockage.support()) {
-      Stockage.etat("fond").then(function (e) {
-        if (!e.installe && !localStorage.getItem("soest.avertiHorsLigne")) {
-          localStorage.setItem("soest.avertiHorsLigne", "1");
-          Panneau.message("Pour utiliser la carte sans réseau : « Plus », puis « Cartes hors ligne »", 6000);
+      Stockage.reprise().then(function (r) {
+        /* Paquets installés du temps du dossier OPFS commun à toutes les applications :
+           s'ils n'ont pas pu être ramenés dans celui de Soest, la carte n'est plus
+           disponible hors ligne — on le dit plutôt que de laisser croire le contraire. */
+        if (r.echecs.length) {
+          Panneau.message("Cartes hors ligne indisponibles : relancez l'application, sinon réinstallez-les (« Plus », puis « Cartes hors ligne »)", 9000);
+          return null;
         }
+        // Premier lancement : si rien n'est installé, on le signale discrètement.
+        return Stockage.etat("fond").then(function (e) {
+          if (!e.installe && !localStorage.getItem("soest.avertiHorsLigne")) {
+            localStorage.setItem("soest.avertiHorsLigne", "1");
+            Panneau.message("Pour utiliser la carte sans réseau : « Plus », puis « Cartes hors ligne »", 6000);
+          }
+        });
       }).catch(function () {});
     }
   }
