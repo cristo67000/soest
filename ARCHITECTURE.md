@@ -462,6 +462,9 @@ Propres à Soest :
   « précache du service worker », sans autre indice. `netstat -ano | findstr :8163` avant
   de chercher ailleurs ; `recette_reprise.mjs` embarque son serveur Node, qui refuse un
   port occupé.
+- **Une vérification datée finit par mentir** (2026-12-27) : « barre inférieure : six
+  commandes » échouait depuis le 23 décembre, le bouton des marchés de Noël n'étant dans
+  la barre qu'en saison. La recette attend maintenant cinq commandes hors saison, six en saison.
 - **Vert sur carte topographique = zone piétonne** (2026-12-01) : la DTK dessine déjà les
   rues piétonnes et les parcs en vert ; un aplat vert « ouvert » s'y confondait. Les places
   des marchés portent un voile blanc, l'état se lit sur le contour et la pastille.

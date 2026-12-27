@@ -80,7 +80,8 @@ export const VERIFICATIONS = {
   "itinéraire sans escaliers et sans pavés": `Routage.itineraire(${GARE}, ${MARKT}, { profil: 'agreable', sansEscaliers: true, eviterPaves: true }).then((it) => it.mesures.escaliers === 0)`,
   "tour des places du marché": "Marches.charger().then((d) => Routage.tour(null, d.marches[0].lieux.map((l) => ({ lon: l.lon, lat: l.lat, nom: l.nom })), {})).then((it) => it.ordre.length === 4 && it.distance > 300 && it.distance < 1500)",
   "détails piétons lus": "Pieton.charger().then((d) => d.liste.length > 500)",
-  "barre inférieure : six commandes d'au moins 48 px": "(() => { const b = [...document.querySelectorAll('#barre-bas .bouton-barre')].filter((e) => e.offsetParent); return b.length === 6 && b.every((e) => { const r = e.getBoundingClientRect(); return r.width >= 48 && r.height >= 48 && r.bottom <= innerHeight; }) || b.length; })()",
+  /* Le bouton des marchés de Noël n'est dans la barre qu'en saison (marches.js, enSaison) : cinq commandes le reste de l'année. */
+  "barre inférieure : cinq commandes d'au moins 48 px, six en saison des marchés de Noël": "(() => { const b = [...document.querySelectorAll('#barre-bas .bouton-barre')].filter((e) => e.offsetParent); return b.length === (document.getElementById('chip-marches').hidden ? 5 : 6) && b.every((e) => { const r = e.getBoundingClientRect(); return r.width >= 48 && r.height >= 48 && r.bottom <= innerHeight; }) || b.length; })()",
   "autour de moi : restaurants classés par distance à pied": `(async () => {
       Navigation.simulerPosition(8.1066, 51.5722, 8);
       Interface.ouvrirAutour('restaurants');
